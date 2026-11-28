@@ -689,14 +689,18 @@ func complete_rotation_stage(kind: String, stage: int, stars := 0) -> Dictionary
 	var best := rotation_stars(kind, stage)
 	if stars > 0:
 		rot["stars"][str(stage)] = max(best, stars)
-	if rotation_entry(kind)["kind"] == "maze":
-		# Labirynt: sadzonka za kazda nowa gwiazdke i ruch za ostatni labirynt.
+	if AddonData.is_star_game(rotation_entry(kind)):
+		# Mini-gry z gwiazdkami (Labirynt, Roznice, Rury, Sudoku, Polacz kwiaty):
+		# tyle sadzonek, ile gwiazdek w tej grze (limit dzienny jak w mini-grach),
+		# a ruch za pierwsze przejscie ostatniego etapu.
 		if first_win:
 			rot["stages"].append(stage)
-		reward["saplings"] = max(0, stars - best)
+		var game_reward := claim_game_reward(kind, stars)
+		reward["saplings"] = game_reward["saplings"]
+		reward["coins"] = game_reward["coins"]
 		if first_win and stage == EventData.STAGES.size() - 1:
 			reward["moves"] = 1
-		_give(reward)
+			_give({"moves": 1})
 		record_bingo("addon_game")
 		return reward
 	if first_win:
@@ -723,19 +727,62 @@ func _give(reward: Dictionary) -> void:
 	plant_coins += reward.get("coins", 0)
 	save_progress()
 
-# Prog wyniku w mini-grze (Lapanie kropli, Sortownia): kazdy prog nagradza raz.
-# Zwraca liczbe sadzonek za nowe progi.
-func claim_score_thresholds(kind: String, thresholds: Array, score: int) -> int:
+# Nagrody w mini-grach (notatki 2026-11-28): liczy sie tylko wynik biezacej gry,
+# bez rekordow. Kazda z pierwszych REWARDED_GAMES_PER_DAY gier dnia w danej
+# rotacji daje tyle sadzonek, ile przyznaje najwyzszy osiagniety w niej prog
+# (albo ile gwiazdek zdobyto); kolejne gry tego dnia - EXTRA_GAME_COINS roslimonet.
+const REWARDED_GAMES_PER_DAY := 3
+const EXTRA_GAME_COINS := 5
+
+# Sadzonki za najwyzszy prog osiagniety w tej jednej grze.
+static func threshold_saplings(thresholds: Array, score: int) -> int:
+	var won := 0
+	for threshold in thresholds:
+		if score >= int(threshold["score"]):
+			won = int(threshold["saplings"])
+	return won
+
+func rewarded_games_left(kind: String) -> int:
 	var data := rotation_data(kind)
-	var reached: int = data.get("thresholds", 0)
-	var gained := 0
-	while reached < thresholds.size() and score >= thresholds[reached]["score"]:
-		gained += thresholds[reached]["saplings"]
-		reached += 1
-	data["thresholds"] = reached
+	if int(data.get("reward_day", -1)) != _today():
+		return REWARDED_GAMES_PER_DAY
+	return maxi(0, REWARDED_GAMES_PER_DAY - int(data.get("rewarded_games", 0)))
+
+# Wyplaca nagrode za jedna gre. Zwraca {"saplings", "coins"} - co gracz dostal.
+func claim_game_reward(kind: String, saplings_won: int) -> Dictionary:
+	var data := rotation_data(kind)
+	if int(data.get("reward_day", -1)) != _today():
+		data["reward_day"] = _today()
+		data["rewarded_games"] = 0
+	var reward := {"saplings": 0, "coins": 0}
+	if int(data["rewarded_games"]) < REWARDED_GAMES_PER_DAY:
+		data["rewarded_games"] = int(data["rewarded_games"]) + 1
+		reward["saplings"] = maxi(0, saplings_won)
+	else:
+		reward["coins"] = EXTRA_GAME_COINS
+	_give(reward)
+	return reward
+
+# Mini-gra z progami wyniku: wyplaca nagrode za te gre i zapamietuje najlepszy
+# wynik tylko do wyswietlania. Zwraca {"saplings", "coins"}.
+func claim_score_reward(kind: String, thresholds: Array, score: int) -> Dictionary:
+	var data := rotation_data(kind)
 	data["best"] = max(int(data.get("best", 0)), score)
-	_give({"saplings": gained})
-	return gained
+	return claim_game_reward(kind, threshold_saplings(thresholds, score))
+
+# Gry "raz dziennie" (Jak dlugo sie rozklada?, Kiedy to rosnie?): roslimonety za
+# dobre odpowiedzi, potem gra czeka do jutra.
+func is_daily_game_ready(kind: String) -> bool:
+	return int(rotation_data(kind).get("daily_day", -1)) != _today()
+
+func finish_daily_game(kind: String, coins: int) -> void:
+	rotation_data(kind)["daily_day"] = _today()
+	_give({"coins": maxi(0, coins)})
+	record_bingo("addon_game")
+
+# Zgodnosc ze starszymi mini-grami: zwraca same sadzonki.
+func claim_score_thresholds(kind: String, thresholds: Array, score: int) -> int:
+	return int(claim_score_reward(kind, thresholds, score)["saplings"])
 
 # --- Quiz: raz dziennie ---
 func is_quiz_ready() -> bool:

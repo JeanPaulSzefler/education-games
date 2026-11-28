@@ -96,9 +96,10 @@ func _time_left_text() -> String:
 func _build_content() -> void:
 	for child in content.get_children():
 		child.queue_free()
+	if AddonData.has_stages(entry):
+		_build_stages()
+		return
 	match entry["kind"]:
-		"combat", "path", "maze":
-			_build_stages()
 		"album":
 			_build_album()
 		"bingo":
@@ -133,7 +134,7 @@ func _add_stage_reward(card: Button, stage: int, done: bool) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(row)
-	if entry["kind"] == "maze":
+	if AddonData.is_star_game(entry):
 		var stars := GameState.rotation_stars(kind, stage)
 		row.add_child(_small_label("%d / 3" % stars))
 		row.add_child(UiIcons.star(36))
@@ -182,7 +183,7 @@ func _start_stage(stage: int, with_help: bool) -> void:
 		if not GameState.start_rotation_minigame(kind, stage, with_help):
 			get_tree().reload_current_scene()
 			return
-		get_tree().change_scene_to_file(SCENES[entry["kind"]])
+		get_tree().change_scene_to_file(_scene_of(entry))
 		return
 	if not GameState.start_rotation_game(kind, stage, with_help):
 		get_tree().reload_current_scene()
@@ -197,13 +198,15 @@ func _build_minigame() -> void:
 	match entry["kind"]:
 		"memory":
 			info = Lang.f("memory_info", [GameState.match_moves])
-		"catch":
-			info = _thresholds_text(AddonData.CATCH_THRESHOLDS, data)
-		"sort_game":
-			info = _thresholds_text(AddonData.SORT_THRESHOLDS, data)
 		"quiz":
 			can_play = GameState.is_quiz_ready()
 			info = Lang.t("quiz_ready") if can_play else Lang.t("quiz_tomorrow")
+		_:
+			if entry.get("daily", false):
+				can_play = GameState.is_daily_game_ready(kind)
+				info = Lang.t("quiz_ready") if can_play else Lang.t("quiz_tomorrow")
+			elif not AddonData.thresholds_of(entry).is_empty():
+				info = _thresholds_text(AddonData.thresholds_of(entry), data)
 	var info_label := _label(info, 24, Vector2(0, 290))
 	content.add_child(info_label)
 	var play_btn := _button(Lang.t("play_excl"), OK_BTN_COLOR, Vector2((VIEWPORT_WIDTH - 320) / 2.0, 380), Vector2(320, 100))
@@ -211,16 +214,22 @@ func _build_minigame() -> void:
 	play_btn.disabled = not can_play
 	play_btn.pressed.connect(func():
 		GameState.start_rotation_minigame(kind, 0, false)
-		get_tree().change_scene_to_file(SCENES[entry["kind"]]))
+		get_tree().change_scene_to_file(_scene_of(entry)))
 	content.add_child(play_btn)
 
+func _scene_of(game: Dictionary) -> String:
+	return game.get("scene", SCENES.get(game["kind"], ""))
+
+# Progi jednej gry i ile nagradzanych gier zostalo dzis.
 func _thresholds_text(thresholds: Array, data: Dictionary) -> String:
-	var reached: int = int(data.get("thresholds", 0))
-	var best: int = int(data.get("best", 0))
-	if reached >= thresholds.size():
-		return Lang.f("score_all_done", [best])
-	var next: Dictionary = thresholds[reached]
-	return Lang.f("score_next", [best, next["score"], next["saplings"]])
+	var parts := []
+	for threshold in thresholds:
+		parts.append("%d → %d" % [threshold["score"], threshold["saplings"]])
+	var text := Lang.f("score_thresholds", [", ".join(parts)])
+	text += "\n" + Lang.f("rewarded_games_today", [GameState.rewarded_games_left(kind), GameState.REWARDED_GAMES_PER_DAY])
+	if int(data.get("best", 0)) > 0:
+		text += "   " + Lang.f("best_score", [int(data["best"])])
+	return text
 
 # --- Album naklejek ---
 func _build_album() -> void:

@@ -16,6 +16,15 @@ const SOURCES := [
 	preload("res://scripts/i18n/addons.gd"),
 	preload("res://scripts/i18n/guide.gd"),
 	preload("res://scripts/i18n/quiz.gd"),
+	preload("res://scripts/i18n/mg_a.gd"),
+	preload("res://scripts/i18n/mg_b.gd"),
+	preload("res://scripts/i18n/mg_c.gd"),
+	preload("res://scripts/i18n/mg_d.gd"),
+	preload("res://scripts/i18n/mg_e.gd"),
+	preload("res://scripts/i18n/v13_board.gd"),
+	preload("res://scripts/i18n/v13_ui.gd"),
+	preload("res://scripts/i18n/v13_seasonal.gd"),
+	preload("res://scripts/i18n/v13_events.gd"),
 ]
 
 static var current := 0

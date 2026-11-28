@@ -484,6 +484,18 @@ static func lawnmower(size: float) -> Control:
 	_poly(c, size, [Vector2(0.02, 0.7), Vector2(0.12, 0.62), Vector2(0.12, 0.78), Vector2(0.02, 0.78)], Color(0.7, 0.7, 0.75))
 	return c
 
+# Lopata do wykopywania roslin (zamiast "X" w trybie usuwania, notatki 2026-11-28).
+static func shovel(size: float) -> Control:
+	var file := file_icon("shovel", size)
+	if file != null:
+		return file
+	var c := _box(size)
+	_line(c, size, [Vector2(0.78, 0.12), Vector2(0.45, 0.55)], Color(0.55, 0.35, 0.18), max(3.0, size * 0.09))
+	_line(c, size, [Vector2(0.7, 0.08), Vector2(0.88, 0.2)], Color(0.45, 0.28, 0.14), max(3.0, size * 0.09))
+	_poly(c, size, [Vector2(0.4, 0.48), Vector2(0.54, 0.62), Vector2(0.3, 0.9), Vector2(0.12, 0.88), Vector2(0.14, 0.7)], Color(0.7, 0.72, 0.76))
+	_poly(c, size, [Vector2(0.4, 0.48), Vector2(0.47, 0.55), Vector2(0.22, 0.85), Vector2(0.14, 0.82)], Color(0.85, 0.87, 0.9))
+	return c
+
 # Drzewko Zycia (dodatek Ochrona drzewka).
 static func tree(size: float) -> Control:
 	var file := file_icon("tree_of_life", size)

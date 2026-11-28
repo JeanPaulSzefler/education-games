@@ -64,6 +64,36 @@ const ADDONS := [
 		"help": {"type": "firefly", "cost": 30}},
 	{"id": "giant", "kind": "combat", "planting": "standard", "giant": true, "enemy_hp": 1.3,
 		"help": {"type": "giant_boost", "cost": 40}},
+	# Mini-gry z ankiet 2026-11-28. kind "minigame": wlasna scena ("scene");
+	# "thresholds" - progi wyniku jednej gry, "stars": true - 5 etapow z gwiazdkami.
+	{"id": "whack", "kind": "minigame", "scene": "res://scenes/minigames/Whack.tscn",
+		"thresholds": [{"score": 15, "saplings": 1}, {"score": 30, "saplings": 2}, {"score": 50, "saplings": 3}]},
+	{"id": "vine_snake", "kind": "minigame", "scene": "res://scenes/minigames/VineSnake.tscn",
+		"thresholds": [{"score": 8, "saplings": 1}, {"score": 15, "saplings": 2}, {"score": 25, "saplings": 3}]},
+	{"id": "singing_flowers", "kind": "minigame", "scene": "res://scenes/minigames/SingingFlowers.tscn",
+		"thresholds": [{"score": 5, "saplings": 1}, {"score": 8, "saplings": 2}, {"score": 12, "saplings": 3}]},
+	{"id": "differences", "kind": "minigame", "scene": "res://scenes/minigames/Differences.tscn", "stars": true},
+	{"id": "bee_flight", "kind": "minigame", "scene": "res://scenes/minigames/BeeFlight.tscn",
+		"thresholds": [{"score": 10, "saplings": 1}, {"score": 25, "saplings": 2}, {"score": 45, "saplings": 3}]},
+	{"id": "bed_blocks", "kind": "minigame", "scene": "res://scenes/minigames/BedBlocks.tscn",
+		"thresholds": [{"score": 300, "saplings": 1}, {"score": 800, "saplings": 2}, {"score": 1500, "saplings": 3}]},
+	{"id": "pot_tower", "kind": "minigame", "scene": "res://scenes/minigames/PotTower.tscn",
+		"thresholds": [{"score": 10, "saplings": 1}, {"score": 20, "saplings": 2}, {"score": 35, "saplings": 3}]},
+	{"id": "seed_throw", "kind": "minigame", "scene": "res://scenes/minigames/SeedThrow.tscn",
+		"thresholds": [{"score": 15, "saplings": 1}, {"score": 30, "saplings": 2}, {"score": 45, "saplings": 3}]},
+	{"id": "seed_to_tree", "kind": "minigame", "scene": "res://scenes/minigames/SeedToTree.tscn",
+		"thresholds": [{"score": 4, "saplings": 1}, {"score": 5, "saplings": 2}, {"score": 6, "saplings": 3}]},
+	{"id": "pipes", "kind": "minigame", "scene": "res://scenes/minigames/Pipes.tscn", "stars": true},
+	{"id": "frog_jump", "kind": "minigame", "scene": "res://scenes/minigames/FrogJump.tscn",
+		"thresholds": [{"score": 15, "saplings": 1}, {"score": 35, "saplings": 2}, {"score": 60, "saplings": 3}]},
+	{"id": "veggie_sudoku", "kind": "minigame", "scene": "res://scenes/minigames/VeggieSudoku.tscn", "stars": true},
+	{"id": "four_row", "kind": "minigame", "scene": "res://scenes/minigames/FourRow.tscn",
+		"thresholds": [{"score": 1, "saplings": 1}, {"score": 2, "saplings": 2}, {"score": 3, "saplings": 3}]},
+	{"id": "connect_flowers", "kind": "minigame", "scene": "res://scenes/minigames/ConnectFlowers.tscn", "stars": true},
+	{"id": "wheelbarrow", "kind": "minigame", "scene": "res://scenes/minigames/Wheelbarrow.tscn",
+		"thresholds": [{"score": 20, "saplings": 1}, {"score": 50, "saplings": 2}, {"score": 90, "saplings": 3}]},
+	{"id": "garden_rhythm", "kind": "minigame", "scene": "res://scenes/minigames/GardenRhythm.tscn",
+		"thresholds": [{"score": 50, "saplings": 1}, {"score": 70, "saplings": 2}, {"score": 90, "saplings": 3}]},
 ]
 
 # Gry edukacyjne: osobna rotacja i osobny przycisk na sciezce.
@@ -71,13 +101,32 @@ const EDU := [
 	{"id": "quiz", "kind": "quiz"},
 	{"id": "sort_game", "kind": "sort_game"},
 	{"id": "sorting", "kind": "combat", "planting": "standard", "sorting": true},
+	{"id": "decompose", "kind": "minigame", "scene": "res://scenes/minigames/Decompose.tscn", "daily": true},
+	{"id": "garden_math", "kind": "minigame", "scene": "res://scenes/minigames/GardenMath.tscn",
+		"thresholds": [{"score": 10, "saplings": 1}, {"score": 20, "saplings": 2}, {"score": 30, "saplings": 3}]},
+	{"id": "when_grows", "kind": "minigame", "scene": "res://scenes/minigames/WhenGrows.tscn", "daily": true},
+	{"id": "save_energy", "kind": "minigame", "scene": "res://scenes/minigames/SaveEnergy.tscn",
+		"thresholds": [{"score": 10, "saplings": 1}, {"score": 20, "saplings": 2}, {"score": 30, "saplings": 3}]},
 ]
 
 static func entries(kind: String) -> Array:
 	return EDU if kind == KIND_EDU else ADDONS
 
 static func has_stages(entry: Dictionary) -> bool:
-	return ["combat", "path", "maze"].has(entry.get("kind", ""))
+	return ["combat", "path", "maze"].has(entry.get("kind", "")) or entry.get("stars", false)
+
+# Mini-gra z 5 etapami i gwiazdkami (sadzonki = gwiazdki zdobyte w tej grze).
+static func is_star_game(entry: Dictionary) -> bool:
+	return entry.get("kind", "") == "maze" or entry.get("stars", false)
+
+# Progi wyniku jednej gry (puste dla gier bez progow).
+static func thresholds_of(entry: Dictionary) -> Array:
+	match entry.get("kind", ""):
+		"catch":
+			return CATCH_THRESHOLDS
+		"sort_game":
+			return SORT_THRESHOLDS
+	return entry.get("thresholds", [])
 
 static func title(entry: Dictionary) -> String:
 	return Lang.t("addon_" + entry["id"])
