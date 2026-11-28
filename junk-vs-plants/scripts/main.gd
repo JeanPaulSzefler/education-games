@@ -14,6 +14,33 @@ const GRID_LEFT := 396
 const GRID_TOP := 92
 const GRID_CENTER_X := GRID_LEFT + COLS * CELL / 2.0
 
+# --- Dziesiata kolumna (indeks SAFE_COL) to zwirowa sciezka: nie sadzi sie tam
+# niczego (rosliny, kupki, skarby, klatki, kladki, przesadzenia), a szkodnik,
+# ktorego LEWA krawedz (e["x"]) jest jeszcze w tej kolumnie, jest nietykalny dla
+# wszystkich efektow roslin (patrz _is_untouchable()). Kosiarki i wydarzenia
+# (piorun, gwiazdy) dzialaja jak dotad. Kazdy nowy losowy wybor pola musi
+# ograniczyc sie do kolumn 0..SAFE_COL-1. ---
+const SAFE_COL := COLS - 1
+const SAFE_X := GRID_LEFT + (COLS - 1) * CELL
+
+# --- Nakladanie fal (1.2): od 3. fali nastepna rusza WAVE_OVERLAP_TIME s po
+# starcie poprzedniej, nawet jesli ta jeszcze trwa. WAVE_OVERLAP_FROM = indeks
+# fali, od ktorej zaczyna sie liczenie (2 = 3. fala). ---
+const WAVE_OVERLAP_TIME := 20.0
+const WAVE_OVERLAP_FROM := 2
+
+# --- Pasek postepu fal u gory planszy (1.3). ---
+const WAVE_BAR_X := GRID_LEFT + 4
+const WAVE_BAR_Y := 58.0
+const WAVE_BAR_W := 520.0
+const WAVE_BAR_H := 18.0
+const WAVE_BAR_TOP := 14.0
+const WAVE_BAR_PAD := 16.0
+
+# --- Kradziez lupu (1.7): po tylu sekundach szkodnik, ktory wyniosl lup poza
+# plansze, wraca z prawej tym samym rzedem. ---
+const LOOT_RETURN_DELAY := 2.0
+
 # --- Enemy types (mix of junk). bite_interval/bite_dmg = jak czesto i ile
 # szkodnik "odgryza" z rosliny, ktora go blokuje. ---
 const ENEMY_TYPES := [
@@ -71,6 +98,9 @@ const FERTILIZER_BOOST_MULTIPLIER := 2.5
 const FERTILIZER_BOOST_DURATION := 9.0
 # Rosliny jednorazowe trzymaja nawoz az do uzycia, zamiast tracic go po czasie.
 const ONE_SHOT_ROLES := ["freeze", "burn", "bomb", "gust"]
+# Losowa talia, w ktorej jedynymi bijacymi sa jednorazowe: tyle s odnawiania.
+const QUICK_ONE_SHOT_RECHARGE := 1.0
+var quick_one_shots_cache := -1
 
 # Podmuch wiatru: tyle pikseli na sekunde przesuwa sie chmurka, a razem z nia
 # wrogowie, ktorych juz dosiegnela.
@@ -203,11 +233,16 @@ const ENDLESS_FERTILIZER_EVERY := 4        # potem nawoz co tyle fal
 var PLANT_TYPES: Array
 var BOSS_TYPES: Array
 var waves := []
+# current_wave = ile fal juz ruszylo (indeks nastepnej do uruchomienia).
 var current_wave := 0
 var wave_spawn_queue := []
 var time_to_next_spawn := 0.0
 var between_waves_timer := 0.0
+# Prawda, gdy ruszyla jakas fala, a plansza i kolejka nie sa jeszcze puste.
 var wave_in_progress := false
+# Czas od startu ostatniej fali (do nakladania fal) i rozmiar jej kolejki (do paska).
+var wave_age := 0.0
+var wave_queue_total := 1
 var boss_spawned := false
 
 var endless := false
@@ -227,6 +262,15 @@ var active_gusts: Array = []
 var remove_mode := false
 var remove_button: Button
 var remove_border_sb: StyleBoxFlat
+var hint_shovel: Control
+# Pasek postepu fal (1.3) albo, bez niego (tryb nieskonczony), licznik fal.
+var wave_bar_head: Control
+var wave_bar_fill: ColorRect
+var wave_bar_flags: Array = []
+var wave_bar_pos := 0.0
+var wave_counter_label: Label
+# Szkodniki, ktore wyniosly lup poza plansze i czekaja na powrot sa w enemies
+# z kluczem "away" (patrz sekcja "Kradziez lupu").
 # Otwarte okienko pauzy albo "Czy na pewno?" (null = gra toczy sie normalnie).
 var pause_layer: CanvasLayer
 var top_buttons: Array = []
@@ -434,11 +478,16 @@ func _build_grid_visual() -> void:
 	var grass_texture := load("res://assets/sprites/ui/grass_tile.png")
 	for c in range(COLS):
 		for r in range(ROWS):
-			var tile := TextureRect.new()
-			tile.texture = grass_texture
-			tile.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			tile.stretch_mode = TextureRect.STRETCH_SCALE
-			tile.modulate = Color(1, 1, 1) if (c + r) % 2 == 0 else Color(0.88, 0.92, 0.85)
+			var tile: Control
+			if c == SAFE_COL:
+				tile = _make_gravel_tile(c, r)
+			else:
+				var grass := TextureRect.new()
+				grass.texture = grass_texture
+				grass.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				grass.stretch_mode = TextureRect.STRETCH_SCALE
+				grass.modulate = Color(1, 1, 1) if (c + r) % 2 == 0 else Color(0.88, 0.92, 0.85)
+				tile = grass
 			tile.position = Vector2(GRID_LEFT + c * CELL, GRID_TOP + r * CELL)
 			tile.size = Vector2(CELL - 2, CELL - 2)
 			tile.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -452,6 +501,29 @@ func _build_grid_visual() -> void:
 				tile.add_child(blocked_overlay)
 			add_child(tile)
 
+# Zwirowa sciezka 10. kolumny: plik ui/safe_path_tile.png, a bez niego piaskowe
+# pole z kamyczkami rysowanymi w kodzie (te same dla danego pola przy kazdym starcie).
+func _make_gravel_tile(col: int, row: int) -> Control:
+	var file := UiIcons.file_icon("safe_path_tile", CELL - 2)
+	if file != null:
+		file.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		file.stretch_mode = TextureRect.STRETCH_SCALE
+		return file
+	var base := ColorRect.new()
+	base.color = Color(0.78, 0.7, 0.52) if (col + row) % 2 == 0 else Color(0.73, 0.65, 0.48)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = col * 31 + row * 7 + 5
+	var shades := [Color(0.62, 0.56, 0.42), Color(0.88, 0.82, 0.66), Color(0.55, 0.5, 0.4), Color(0.92, 0.88, 0.76)]
+	for i in range(14):
+		var pebble := ColorRect.new()
+		var side := rng.randf_range(3.0, 8.0)
+		pebble.size = Vector2(side, side * rng.randf_range(0.6, 1.0))
+		pebble.position = Vector2(rng.randf_range(2.0, CELL - 12.0), rng.randf_range(2.0, CELL - 12.0))
+		pebble.color = shades[rng.randi() % shades.size()]
+		pebble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		base.add_child(pebble)
+	return base
+
 func _build_hud() -> void:
 	var level_title := Label.new()
 	level_title.text = Lang.t("duel_title") if duel else LevelData.title(_current_level())
@@ -459,10 +531,17 @@ func _build_hud() -> void:
 	level_title.add_theme_font_size_override("font_size", 16)
 	add_child(level_title)
 
+	# wave_label to teraz tylko podpowiedz (wybrana roslina, tryb usuwania, nawozu);
+	# postep fal jest na pasku (_build_wave_bar), a w trybie nieskonczonym w liczniku.
 	wave_label = Label.new()
 	wave_label.position = Vector2(GRID_LEFT, 26)
 	wave_label.add_theme_font_size_override("font_size", 18)
 	add_child(wave_label)
+	hint_shovel = UiIcons.shovel(22)
+	hint_shovel.position = Vector2(GRID_LEFT, 27)
+	hint_shovel.visible = false
+	add_child(hint_shovel)
+	_build_wave_bar()
 
 	message_label = Label.new()
 	message_label.position = Vector2(GRID_LEFT, GRID_TOP + ROWS * CELL + 8)
@@ -501,6 +580,148 @@ func _build_hud() -> void:
 	kills_label.add_theme_font_size_override("font_size", 20)
 	kills_label.visible = endless
 	add_child(kills_label)
+
+# --- Pasek postepu fal (1.3) ---
+# Wypelnia sie od prawej do lewej, w miare jak fale wychodza. Flaga oznacza koniec
+# wypuszczania kazdej fali, na samym koncu jest ikona bossa (gdy poziom go ma), a
+# mala glowka smieciostwora jedzie po pasku. Grafiki opcjonalne w ui/: wave_flag,
+# wave_boss, wave_head (bez nich rysunki zastepcze). Bez paska (tryb nieskonczony,
+# pojedynek, Wielkie sprzatanie, Zagadka) jest tylko licznik "Fala N" albo nic.
+func _wave_bar_needed() -> bool:
+	return not endless and not event_rules.has("puzzle") and not event_rules.has("clean_piles") and waves.size() > 0
+
+func _wave_bar_has_boss() -> bool:
+	return _current_level().get("boss", -1) >= 0
+
+func _wave_bar_slots() -> int:
+	return waves.size() + (1 if _wave_bar_has_boss() else 0)
+
+# x na pasku (wzgledem lewej krawedzi paska) dla ulamka postepu f: 0 = prawy koniec.
+func _wave_bar_x(f: float) -> float:
+	return (WAVE_BAR_W - WAVE_BAR_PAD) - f * (WAVE_BAR_W - 2.0 * WAVE_BAR_PAD)
+
+func _build_wave_bar() -> void:
+	if not _wave_bar_needed():
+		wave_counter_label = Label.new()
+		wave_counter_label.position = Vector2(WAVE_BAR_X, WAVE_BAR_Y + 8)
+		wave_counter_label.add_theme_font_size_override("font_size", 22)
+		wave_counter_label.visible = not event_rules.has("puzzle")
+		add_child(wave_counter_label)
+		return
+	var root := Control.new()
+	root.position = Vector2(WAVE_BAR_X, WAVE_BAR_Y)
+	root.size = Vector2(WAVE_BAR_W, WAVE_BAR_TOP + WAVE_BAR_H + 6)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	var bg := Panel.new()
+	bg.position = Vector2(0, WAVE_BAR_TOP)
+	bg.size = Vector2(WAVE_BAR_W, WAVE_BAR_H)
+	bg.clip_contents = true
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg_sb := UiIcons.round_style(Color(0.08, 0.1, 0.08, 0.8), 9)
+	bg_sb.set_border_width_all(2)
+	bg_sb.border_color = Color(0.45, 0.38, 0.25)
+	bg.add_theme_stylebox_override("panel", bg_sb)
+	root.add_child(bg)
+	wave_bar_fill = ColorRect.new()
+	wave_bar_fill.color = Color(0.4, 0.78, 0.3)
+	wave_bar_fill.position = Vector2(WAVE_BAR_W, 0)
+	wave_bar_fill.size = Vector2(0, WAVE_BAR_H)
+	wave_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.add_child(wave_bar_fill)
+
+	var slots := _wave_bar_slots()
+	wave_bar_flags.clear()
+	for k in range(waves.size()):
+		var f := float(k + 1) / slots
+		var flag := _make_wave_flag()
+		flag.position = Vector2(_wave_bar_x(f) - 4.0, 0)
+		root.add_child(flag)
+		wave_bar_flags.append({"node": flag, "f": f})
+	if _wave_bar_has_boss():
+		var boss := _make_wave_boss_icon()
+		boss.position = Vector2(_wave_bar_x(1.0) - 15.0, WAVE_BAR_TOP + WAVE_BAR_H / 2.0 - 15.0)
+		root.add_child(boss)
+		wave_bar_flags.append({"node": boss, "f": 1.0})
+
+	wave_bar_head = UiIcons.file_icon("wave_head", 30)
+	if wave_bar_head == null:
+		wave_bar_head = _make_sprite(ENEMY_TYPES[0]["texture"], 30)
+	wave_bar_head.position = Vector2(_wave_bar_x(0.0) - 15.0, WAVE_BAR_TOP + WAVE_BAR_H / 2.0 - 15.0)
+	wave_bar_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(wave_bar_head)
+
+# Flaga fali: maly maszt z czerwonym proporczykiem (albo ui/wave_flag.png).
+func _make_wave_flag() -> Control:
+	var file := UiIcons.file_icon("wave_flag", 28)
+	if file != null:
+		return file
+	var c := Control.new()
+	c.size = Vector2(22, 30)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pole := ColorRect.new()
+	pole.color = Color(0.45, 0.3, 0.15)
+	pole.position = Vector2(4, 0)
+	pole.size = Vector2(3, 28)
+	pole.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(pole)
+	var cloth := Polygon2D.new()
+	cloth.polygon = PackedVector2Array([Vector2(7, 1), Vector2(21, 7), Vector2(7, 13)])
+	cloth.color = Color(0.9, 0.2, 0.2)
+	c.add_child(cloth)
+	return c
+
+# Ikona bossa na koncu paska: czerwona glowa z bialymi oczami (albo ui/wave_boss.png).
+func _make_wave_boss_icon() -> Control:
+	var file := UiIcons.file_icon("wave_boss", 32)
+	if file != null:
+		return file
+	var c := Control.new()
+	c.size = Vector2(30, 30)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var head := Polygon2D.new()
+	head.polygon = _circle_points(16)
+	head.scale = Vector2(14, 14)
+	head.position = Vector2(15, 15)
+	head.color = Color(0.75, 0.12, 0.12)
+	c.add_child(head)
+	for eye_x in [9.0, 21.0]:
+		var eye := Polygon2D.new()
+		eye.polygon = _circle_points(10)
+		eye.scale = Vector2(3.5, 3.5)
+		eye.position = Vector2(eye_x, 12)
+		eye.color = Color(1, 1, 1)
+		c.add_child(eye)
+	var mouth := ColorRect.new()
+	mouth.color = Color(0.2, 0.05, 0.05)
+	mouth.position = Vector2(8, 20)
+	mouth.size = Vector2(14, 4)
+	mouth.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(mouth)
+	return c
+
+# Gdzie powinna byc glowka: koniec wypuszczania fali k to flaga k, a gdy boss juz
+# wyszedl - koniec paska.
+func _wave_bar_target() -> float:
+	var slots := _wave_bar_slots()
+	if boss_spawned:
+		return 1.0
+	if current_wave <= 0:
+		return 0.0
+	var spawned := 1.0 - clampf(wave_spawn_queue.size() / float(max(1, wave_queue_total)), 0.0, 1.0)
+	return clampf((current_wave - 1 + spawned) / slots, 0.0, 1.0)
+
+func _update_wave_bar(delta: float) -> void:
+	if wave_bar_head == null:
+		return
+	wave_bar_pos = lerpf(wave_bar_pos, _wave_bar_target(), 1.0 - exp(-6.0 * delta))
+	var head_x := _wave_bar_x(wave_bar_pos)
+	wave_bar_head.position.x = head_x - 15.0
+	wave_bar_fill.position.x = head_x
+	wave_bar_fill.size.x = WAVE_BAR_W - head_x
+	for entry in wave_bar_flags:
+		var reached: bool = wave_bar_pos >= entry["f"] - 0.003
+		entry["node"].modulate = Color(1, 1, 1) if reached else Color(0.62, 0.62, 0.66)
 
 func _build_water_counter() -> void:
 	var icon := _make_sprite(WATER_DROP_TEXTURE, WATER_ICON_SIZE)
@@ -613,11 +834,11 @@ func _build_fertilizer_tile() -> void:
 # Przycisk "X" pod prawym dolnym rogiem planszy - wlacza/wylacza tryb usuwania.
 func _build_remove_button() -> void:
 	remove_button = Button.new()
-	remove_button.text = "X"
-	remove_button.add_theme_font_size_override("font_size", 36)
-	remove_button.add_theme_color_override("font_color", Color(0.95, 0.35, 0.3))
-	remove_button.add_theme_color_override("font_hover_color", Color(0.95, 0.35, 0.3))
-	remove_button.add_theme_color_override("font_pressed_color", Color(0.95, 0.35, 0.3))
+	# Lopata zamiast "X" (1.6); ui/shovel.png, a bez pliku rysunek zastepczy.
+	var shovel := UiIcons.shovel(REMOVE_BTN_SIZE - 16.0)
+	shovel.position = Vector2(8, 8)
+	shovel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	remove_button.add_child(shovel)
 	remove_button.position = Vector2(GRID_LEFT + COLS * CELL - REMOVE_BTN_SIZE, GRID_TOP + ROWS * CELL + 8)
 	remove_button.size = Vector2(REMOVE_BTN_SIZE, REMOVE_BTN_SIZE)
 	remove_button.focus_mode = Control.FOCUS_NONE
@@ -822,6 +1043,9 @@ func _on_tile_gui_input(event: InputEvent, col: int, row: int) -> void:
 	if not _is_tap_press(event):
 		return
 	if is_guest:
+		if col >= SAFE_COL and not remove_mode and not fertilizer_mode:
+			message_label.text = Lang.t("safe_path_here")
+			return
 		_guest_tile_tap(col, row)
 		return
 	if lantern_pending:
@@ -831,6 +1055,10 @@ func _on_tile_gui_input(event: InputEvent, col: int, row: int) -> void:
 		return
 	if modes != null and modes.on_tile_tap(col, row):
 		_update_hud()
+		return
+	# Zwirowa sciezka: nic sie tu nie sadzi (1.1).
+	if col >= SAFE_COL and not remove_mode and not fertilizer_mode:
+		message_label.text = Lang.t("safe_path_here")
 		return
 	if remove_mode:
 		_try_remove_plant(col, row)
@@ -884,13 +1112,34 @@ func _recharge_time(type_idx: int) -> float:
 	var recharge: float = PLANT_TYPES[type_idx]["recharge"]
 	if PLANT_TYPES[type_idx]["role"] == "vines":
 		recharge /= GameState.plant_power(type_idx)
+	# Losowa talia (Etap 2): gdy jedynymi bijacymi sa jednorazowe, odnawiaja sie 1 s.
+	if _quick_one_shots() and ONE_SHOT_ROLES.has(PLANT_TYPES[type_idx]["role"]) and GameState.plant_deals_damage(type_idx):
+		return QUICK_ONE_SHOT_RECHARGE
 	return modes.recharge_time(type_idx, recharge) if modes != null else recharge
+
+# Talia losowana przez gre (Narzucona talia, Jedna roslinka), w ktorej wszystkie
+# rosliny zadajace obrazenia sa jednorazowe.
+func _quick_one_shots() -> bool:
+	if quick_one_shots_cache < 0:
+		quick_one_shots_cache = 0
+		if event_game and (event_rules.get("forced_deck", false) or event_rules.has("single_plant")):
+			var any_damage := false
+			var all_one_shot := true
+			for idx in GameState.current_loadout:
+				if GameState.plant_deals_damage(idx):
+					any_damage = true
+					if not ONE_SHOT_ROLES.has(PLANT_TYPES[idx]["role"]):
+						all_one_shot = false
+			quick_one_shots_cache = 1 if any_damage and all_one_shot else 0
+	return quick_one_shots_cache == 1
 
 # Sadzi rosline (u hosta, takze na prosbe goscia). Zwraca powod odmowy albo "".
 # power: sila z ulepszen gracza, ktory sadzi; 0 = gracz na tym telefonie.
 func _place_plant(type_idx: int, col: int, row: int, power := 0.0) -> String:
 	if power <= 0.0:
 		power = GameState.plant_power(type_idx)
+	if col >= SAFE_COL:
+		return Lang.t("safe_path_here")
 	if blocked_cells.has(_cell_key(col, row)):
 		return Lang.t("cell_blocked")
 	if modes != null:
@@ -998,18 +1247,20 @@ func _update_hud() -> void:
 	remove_border_sb.bg_color = REMOVE_ACTIVE_BG_COLOR if remove_mode else TILE_BG_COLOR
 	remove_border_sb.set_border_width_all(TILE_SELECTED_BORDER_WIDTH if remove_mode else TILE_BORDER_WIDTH)
 	remove_border_sb.border_color = TILE_SELECTED_BORDER_COLOR if remove_mode else TILE_BORDER_COLOR
-	remove_button.add_theme_color_override("font_color", Color(1, 1, 1) if remove_mode else Color(0.95, 0.35, 0.3))
 
+	# wave_label = tylko podpowiedz; w trybie usuwania z lopata przed napisem.
+	hint_shovel.visible = remove_mode
+	wave_label.position.x = GRID_LEFT + (28 if remove_mode else 0)
 	if remove_mode:
 		wave_label.text = Lang.t("remove_mode_hint")
 	elif fertilizer_mode:
 		wave_label.text = Lang.t("fertilizer_mode_hint")
 	elif selected_plant_type >= 0:
 		wave_label.text = Lang.f("selected_plant", [PlantData.name_of(selected_plant_type)])
-	elif endless:
-		wave_label.text = Lang.f("wave_endless", [current_wave])
 	else:
-		wave_label.text = Lang.f("wave_of", [current_wave, waves.size()])
+		wave_label.text = ""
+	if wave_counter_label != null:
+		wave_counter_label.text = Lang.f("wave_endless", [current_wave])
 
 	if endless:
 		kills_label.text = Lang.f("kills_only", [kills]) if duel else Lang.f("kills_record", [kills, max(kills, GameState.endless_best)])
@@ -1017,6 +1268,7 @@ func _update_hud() -> void:
 func _process(delta: float) -> void:
 	if game_over:
 		return
+	_update_wave_bar(delta)
 	if is_guest:
 		_update_cooldowns(delta)
 		_update_guest_view(delta)
@@ -1073,72 +1325,51 @@ func _update_cooldowns(delta: float) -> void:
 		var idx: int = tile["plant_idx"]
 		var ratio := 0.0
 		if plant_cooldowns.has(idx):
-			ratio = plant_cooldowns[idx] / PLANT_TYPES[idx]["recharge"]
+			ratio = clampf(plant_cooldowns[idx] / PLANT_TYPES[idx]["recharge"], 0.0, 1.0)
 		tile["cooldown_shade"].size.y = tile_height * ratio
 
 # --- Fale ---
+# Fale 1-2 ida jedna po drugiej (nastepna czeka na wyczyszczenie planszy), a od
+# 3. fali nastepna rusza WAVE_OVERLAP_TIME s po starcie poprzedniej, nawet jesli
+# ta jeszcze trwa (1.2); gdy plansza zostanie wyczyszczona wczesniej, rusza po
+# zwyklej przerwie. Boss dopiero po wyczyszczeniu wszystkich fal.
 func _update_wave_spawning(delta: float) -> void:
 	# Zagadka obronna: fala rusza dopiero po przycisku "Start".
 	if modes != null and modes.blocks_waves():
 		return
-	# Tryb nieskonczony: kolejna fala jest generowana, zanim bedzie potrzebna.
-	if endless and current_wave >= waves.size():
-		waves.append(_generate_endless_wave(current_wave))
-	# Wielkie sprzatanie: fale trwaja, dopoki sa kupki.
-	if event_rules.has("clean_piles") and current_wave >= waves.size():
-		waves.append(waves.back())
+	if wave_in_progress:
+		wave_age += delta
+	var more_waves: bool = endless or event_rules.has("clean_piles") or current_wave < waves.size()
+	if more_waves and _wave_launch_due(delta):
+		_launch_wave()
 
-	if current_wave < waves.size():
-		if not wave_in_progress:
-			between_waves_timer -= delta
-			if between_waves_timer <= 0.0:
-				wave_in_progress = true
-				wave_spawn_queue = waves[current_wave].duplicate()
-				if not endless and current_wave >= 2 and not event_rules.has("boss_rush"):
-					_add_extra_enemies(wave_spawn_queue, EXTRA_ENEMIES_FROM_WAVE_3)
-				if team:
-					_add_extra_enemies(wave_spawn_queue, TEAM_EXTRA_ENEMIES)
-				if current_wave > 0 and _pile_appears_on_wave(current_wave):
-					_spawn_junk_pile()
-				if _fertilizer_appears_on_wave(current_wave):
-					_spawn_fertilizer_drop()
-				_add_pile_enemies(wave_spawn_queue)
-				if current_wave == 0 and wave_spawn_queue.size() > MAX_FIRST_WAVE_ENEMIES and not event_rules.has("puzzle"):
-					wave_spawn_queue.resize(MAX_FIRST_WAVE_ENEMIES)
-				time_to_next_spawn = 0.0
-				_announce(Lang.f("wave_coming", [current_wave + 1]))
-			return
-
-		time_to_next_spawn -= delta
-		if time_to_next_spawn <= 0.0 and wave_spawn_queue.size() > 0:
-			var spawn_info = wave_spawn_queue.pop_front()
-			time_to_next_spawn = _spawn_interval()
-			if spawn_info.has("boss"):
-				_announce(Lang.f("boss_coming", [BossData.name_of(spawn_info["boss"])]))
-				_spawn_boss(spawn_info["boss"], spawn_info["row"], spawn_info.get("hp", 1.0))
-			elif spawn_info.has("pile"):
-				# Kupka zniszczona, zanim wrog zdazyl wyjsc - nic nie wychodzi.
-				var pile: Dictionary = spawn_info["pile"]
-				if junk_piles.get(_cell_key(pile["col"], pile["row"])) == pile:
-					_spawn_enemy(spawn_info["type"], pile["row"], _pile_x(pile))
-					_animate_pile_release(pile)
-				else:
-					time_to_next_spawn = 0.0
+	time_to_next_spawn -= delta
+	if time_to_next_spawn <= 0.0 and wave_spawn_queue.size() > 0:
+		var spawn_info = wave_spawn_queue.pop_front()
+		time_to_next_spawn = _spawn_interval()
+		if spawn_info.has("boss"):
+			_announce(Lang.f("boss_coming", [BossData.name_of(spawn_info["boss"])]))
+			_spawn_boss(spawn_info["boss"], spawn_info["row"], spawn_info.get("hp", 1.0))
+		elif spawn_info.has("pile"):
+			# Kupka zniszczona, zanim wrog zdazyl wyjsc - nic nie wychodzi.
+			var pile: Dictionary = spawn_info["pile"]
+			if junk_piles.get(_cell_key(pile["col"], pile["row"])) == pile:
+				_spawn_enemy(spawn_info["type"], pile["row"], _pile_x(pile))
+				_animate_pile_release(pile)
 			else:
-				_spawn_enemy(spawn_info["type"], spawn_info["row"])
+				time_to_next_spawn = 0.0
+		else:
+			_spawn_enemy(spawn_info["type"], spawn_info["row"])
 
-		if wave_spawn_queue.is_empty() and enemies.is_empty() and wave_in_progress:
-			wave_in_progress = false
-			current_wave += 1
-			between_waves_timer = _between_waves_time()
-			if help_type == "boss_water" and current_wave < waves.size():
-				water += BOSS_RUSH_WATER
-			if modes != null:
-				modes.on_wave_end()
-			_update_hud()
-		return
+	if wave_in_progress and wave_spawn_queue.is_empty() and enemies.is_empty():
+		wave_in_progress = false
+		_finish_wave()
+		between_waves_timer = _between_waves_time()
+		_update_hud()
 
 	# Wszystkie fale zrobione - jesli poziom ma bossa, wystaw go po chwili.
+	if more_waves or wave_in_progress:
+		return
 	var boss_idx: int = _current_level().get("boss", -1)
 	if boss_idx >= 0 and not boss_spawned and enemies.is_empty():
 		between_waves_timer -= delta
@@ -1146,6 +1377,59 @@ func _update_wave_spawning(delta: float) -> void:
 			boss_spawned = true
 			_announce(Lang.f("boss_coming", [BossData.name_of(boss_idx)]))
 			_spawn_boss(boss_idx, ROWS / 2)
+
+# Czy nadszedl czas na kolejna fale (przerwa po wyczyszczeniu albo nakladanie).
+func _wave_launch_due(delta: float) -> bool:
+	if not wave_in_progress:
+		between_waves_timer -= delta
+		return between_waves_timer <= 0.0
+	return _overlap_allowed() and wave_age >= WAVE_OVERLAP_TIME
+
+# Nakladanie fal obowiazuje od 3. fali, poza Boss za bossem i Zagadka; wydarzenia
+# z wlasna zasada (np. Majowka) wylaczaja je kluczem "no_wave_overlap".
+func _overlap_allowed() -> bool:
+	if event_rules.has("boss_rush") or event_rules.has("puzzle") or event_rules.get("no_wave_overlap", false):
+		return false
+	return current_wave - 1 >= WAVE_OVERLAP_FROM
+
+func _launch_wave() -> void:
+	# Tryb nieskonczony i Wielkie sprzatanie dopisuja fale w locie.
+	if endless and current_wave >= waves.size():
+		waves.append(_generate_endless_wave(current_wave))
+	if event_rules.has("clean_piles") and current_wave >= waves.size():
+		waves.append(waves.back())
+	var idx := current_wave
+	# Poprzednia fala, ktora jeszcze trwa, liczy sie tu jako zakonczona.
+	if wave_in_progress:
+		_finish_wave()
+	wave_in_progress = true
+	wave_age = 0.0
+	var queue: Array = waves[idx].duplicate()
+	if not endless and idx >= 2 and not event_rules.has("boss_rush"):
+		_add_extra_enemies(queue, EXTRA_ENEMIES_FROM_WAVE_3)
+	if team:
+		_add_extra_enemies(queue, TEAM_EXTRA_ENEMIES)
+	if idx > 0 and _pile_appears_on_wave(idx):
+		_spawn_junk_pile()
+	if _fertilizer_appears_on_wave(idx):
+		_spawn_fertilizer_drop()
+	_add_pile_enemies(queue)
+	if idx == 0 and queue.size() > MAX_FIRST_WAVE_ENEMIES and not event_rules.has("puzzle"):
+		queue.resize(MAX_FIRST_WAVE_ENEMIES)
+	if wave_spawn_queue.is_empty():
+		time_to_next_spawn = 0.0
+	wave_spawn_queue.append_array(queue)
+	wave_queue_total = max(1, queue.size())
+	current_wave += 1
+	_announce(Lang.f("wave_coming", [idx + 1]))
+	_update_hud()
+
+# Koniec fali (wyczyszczona plansza albo wejscie nastepnej): nagrody trybow.
+func _finish_wave() -> void:
+	if help_type == "boss_water" and current_wave < waves.size():
+		water += BOSS_RUSH_WATER
+	if modes != null:
+		modes.on_wave_end()
 
 # Losowy rzad wroga; w Waskim gardle tylko z dozwolonych rzedow.
 func _random_enemy_row() -> int:
@@ -1236,7 +1520,7 @@ func _pile_x(pile: Dictionary) -> float:
 # bez innej kupki, nie na polu zablokowanym). Brak miejsca = brak kupki.
 func _spawn_junk_pile() -> void:
 	var free := []
-	for c in range(JUNK_PILE_MIN_COL, COLS):
+	for c in range(JUNK_PILE_MIN_COL, SAFE_COL):
 		for r in event_rules.get("narrow_rows", range(ROWS)):
 			var key := _cell_key(c, r)
 			if grid_occupancy[c][r] == null and not blocked_cells.has(key) and not junk_piles.has(key):
@@ -1428,6 +1712,19 @@ func _update_plants(delta: float) -> void:
 							var admg: float = pt["dmg"] * boost * power
 							var asrc: int = plant["type_idx"]
 							_animate_shooter_shot(plant, func(): _spawn_homing_projectile(origin, aim_target, admg, asrc))
+			"melee":
+				# Bitny Brokul bije sam (1.4): gdy przednia krawedz szkodnika jest
+				# najwyzej o 1 pole za srodkiem Brokula (takze zanim ten go ugryzie),
+				# co counter_interval s. Nawoz i ulepszenia zwiekszaja obrazenia.
+				if plant["disable_timer"] <= 0.0:
+					plant["atk_timer"] = max(plant["atk_timer"] - delta, -1.0)
+					if plant["atk_timer"] <= 0.0:
+						var foe := _find_melee_target(plant)
+						if not foe.is_empty():
+							plant["atk_timer"] = pt.get("counter_interval", 1.0)
+							foe["hp"] -= pt["counter_dmg"] * boost * power * _damage_mult(plant["type_idx"], foe)
+							_flash_health_bar(foe)
+							_animate_melee_punch(plant, _enemy_center(foe))
 			"generator":
 				var water_speed: float = modes.water_speed(plant) if modes != null else 1.0
 				plant["gen_timer"] -= delta * boost * power * water_speed
@@ -1476,17 +1773,37 @@ func _animate_shooter_shot(plant: Dictionary, fire: Callable) -> void:
 	tw.tween_property(node, "position", base_pos, 0.1)
 	tw.parallel().tween_property(node, "scale:x", 1.0, 0.1)
 
+# Szkodnik nietykalny dla roslin (1.1): jego lewa krawedz jest jeszcze w 10.
+# kolumnie (zwirowej sciezce) albo wlasnie niesie lup poza plansze i czeka na
+# powrot ("away"). Kazdy efekt rosliny (pocisk, wybuch, wichura, ogien, atak
+# Brokula, celowanie Rozy) musi go pomijac.
+func _is_untouchable(e: Dictionary) -> bool:
+	return e["x"] >= SAFE_X or e.has("away")
+
 func _find_enemy_in_row(row: int) -> Dictionary:
 	for e in enemies:
-		if e["row"] == row:
+		if e["row"] == row and not _is_untouchable(e):
 			return e
 	return {}
 
 func _find_enemy_in_row_between(row: int, from_x: float, to_x: float) -> Dictionary:
 	for e in enemies:
-		if e["row"] == row and e["x"] >= from_x - CELL / 2.0 and e["x"] <= to_x:
+		if e["row"] == row and e["x"] >= from_x - CELL / 2.0 and e["x"] <= to_x and not _is_untouchable(e):
 			return e
 	return {}
+
+# Cel ciosu Brokula: najblizszy szkodnik w jego rzedzie, ktorego lewa krawedz jest
+# nie dalej niz 1 pole za srodkiem Brokula (i jeszcze nie za nim).
+func _find_melee_target(plant: Dictionary) -> Dictionary:
+	var reach: float = plant["base_pos"].x + (CELL - 16) / 2.0 + CELL
+	var behind: float = plant["base_pos"].x - CELL
+	var best := {}
+	for e in enemies:
+		if e["row"] != plant["row"] or _is_untouchable(e):
+			continue
+		if e["x"] <= reach and e["x"] > behind and (best.is_empty() or e["x"] < best["x"]):
+			best = e
+	return best
 
 # Jak _find_enemy_in_row, ale liczy sie tylko szkodnik, ktory juz w calosci
 # wszedl na plansze (jego tylna/prawa krawedz jest juz w obrebie siatki) -
@@ -1495,7 +1812,7 @@ func _find_enemy_in_row_between(row: int, from_x: float, to_x: float) -> Diction
 func _find_fully_entered_enemy_in_row(row: int) -> Dictionary:
 	var board_right := float(GRID_LEFT + COLS * CELL)
 	for e in enemies:
-		if e["row"] == row and e["x"] + e["node"].size.x <= board_right:
+		if e["row"] == row and e["x"] + e["node"].size.x <= board_right and not _is_untouchable(e):
 			return e
 	return {}
 
@@ -1504,7 +1821,7 @@ func _find_enemy_closest_to_house() -> Dictionary:
 	var board_right := float(GRID_LEFT + COLS * CELL)
 	var best := {}
 	for e in enemies:
-		if e["x"] + e["node"].size.x > board_right:
+		if e["x"] + e["node"].size.x > board_right or _is_untouchable(e):
 			continue
 		if best.is_empty() or e["x"] < best["x"]:
 			best = e
@@ -1513,22 +1830,62 @@ func _find_enemy_closest_to_house() -> Dictionary:
 # y_frac: wysokosc pocisku w polu (0 = gora, 1 = dol) - czysto wizualne,
 # trafienia licza sie po x/rzedzie. max_x: pocisk znika po tej odleglosci
 # (Aronia strzela tylko na kilka pol).
-# src: rodzaj rosliny, ktora strzelila (Sortowanie smieci liczy po nim obrazenia).
+# src: rodzaj rosliny, ktora strzelila (Sortowanie smieci liczy po nim obrazenia,
+# a z niego bierze sie tez kolor pocisku - "projectile_color" w PlantData).
+# tint != bialy nadpisuje kolor rosliny.
 func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_frac: float = 0.4, max_x: float = INF, tint: Color = Color(1, 1, 1), src := -1) -> void:
-	var node := _make_sprite(THORN_TEXTURE, 16)
+	var color := tint if tint != Color(1, 1, 1) else _projectile_color(src)
+	var node := _make_projectile_node(color, 18)
 	node.position = Vector2(x, GRID_TOP + row * CELL + y_frac * (CELL - 16))
 	node.scale = Vector2(0.4, 0.4)
-	node.modulate = tint
 	add_child(node)
 	var tw := node.create_tween()
 	tw.tween_property(node, "scale", Vector2(1, 1), 0.1)
 	projectiles.append({"id": _new_entity_id(), "node": node, "row": row, "x": x, "dmg": dmg, "pierce": pierce, "hit_enemies": [], "max_x": max_x, "src": src})
 
+# Kolor pocisku rosliny src (bialy = zielony kolec Pokrzywy jak dawniej).
+func _projectile_color(src: int) -> Color:
+	if src >= 0 and src < PLANT_TYPES.size():
+		return PLANT_TYPES[src].get("projectile_color", Color(1, 1, 1))
+	return Color(1, 1, 1)
+
+# Pocisk w kolorze rosliny z zielona obwodka i malym zielonym listkiem (1.5).
+# Kolor zapamietany w meta "pcolor" - korzysta z niego widok goscia (snapshot).
+func _make_projectile_node(color: Color, px: int) -> Control:
+	if color == Color(1, 1, 1):
+		return _make_sprite(THORN_TEXTURE, px)
+	var node := Control.new()
+	node.size = Vector2(px, px)
+	node.pivot_offset = node.size / 2.0
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.set_meta("pcolor", color)
+	var half := px / 2.0
+	var ring := Polygon2D.new()
+	ring.polygon = _circle_points(14)
+	ring.scale = Vector2(half, half)
+	ring.position = Vector2(half, half)
+	ring.color = Color(0.25, 0.62, 0.2)
+	node.add_child(ring)
+	var core := Polygon2D.new()
+	core.polygon = _circle_points(14)
+	core.scale = Vector2(half * 0.72, half * 0.72)
+	core.position = Vector2(half, half)
+	core.color = color
+	node.add_child(core)
+	var leaf := Polygon2D.new()
+	leaf.polygon = PackedVector2Array([Vector2(0, -1), Vector2(0.55, 0), Vector2(0, 1), Vector2(-0.55, 0)])
+	leaf.scale = Vector2(px * 0.3, px * 0.3)
+	leaf.rotation = -0.9
+	leaf.position = Vector2(half * 0.55, half * 0.1)
+	leaf.color = Color(0.3, 0.8, 0.25)
+	node.add_child(leaf)
+	return node
+
 # Aronia: kilka pociskow naraz, rozlozonych od gory do dolu pola.
 func _spawn_volley(row: int, x: float, dmg: float, count: int, max_x: float, src := -1) -> void:
 	for i in range(count):
 		var y_frac: float = 0.05 + 0.9 * i / float(max(1, count - 1))
-		_spawn_projectile(row, x, dmg, false, y_frac, max_x, VOLLEY_PROJECTILE_COLOR, src)
+		_spawn_projectile(row, x, dmg, false, y_frac, max_x, Color(1, 1, 1), src)
 
 # Mnoznik obrazen od rosliny src dla wroga e (Sortowanie smieci).
 func _damage_mult(src: int, e: Dictionary) -> float:
@@ -1541,6 +1898,9 @@ func _update_projectiles(delta: float) -> void:
 		proj["x"] += speed * delta
 		proj["node"].position.x = proj["x"]
 		for e in enemies:
+			# Nietykalny szkodnik (zwirowa sciezka, niesie lup): pocisk przelatuje.
+			if _is_untouchable(e):
+				continue
 			if e["row"] == proj["row"] and abs(e["x"] - proj["x"]) < CELL / 2 and not proj["hit_enemies"].has(e):
 				e["hp"] -= proj["dmg"] * _damage_mult(proj["src"], e)
 				_flash_health_bar(e)
@@ -1565,9 +1925,11 @@ func _update_projectiles(delta: float) -> void:
 # --- Roza: pocisk leci za celem; jesli cel zginal wczesniej, leci dalej
 # prosto i trafia pierwszego napotkanego szkodnika. ---
 func _spawn_homing_projectile(origin: Vector2, target: Dictionary, dmg: float, src := -1) -> void:
-	var node := _make_sprite(THORN_TEXTURE, 18)
+	var color := _projectile_color(src)
+	if color == Color(1, 1, 1):
+		color = AIMED_PROJECTILE_COLOR
+	var node := _make_projectile_node(color, 20)
 	node.position = origin
-	node.modulate = AIMED_PROJECTILE_COLOR
 	add_child(node)
 	var dir := (_enemy_center(target) - origin).normalized() if enemies.has(target) else Vector2.RIGHT
 	homing_projectiles.append({"id": _new_entity_id(), "node": node, "pos": origin, "dir": dir, "target": target, "dmg": dmg, "src": src})
@@ -1585,6 +1947,8 @@ func _update_homing_projectiles(delta: float) -> void:
 		proj["node"].rotation = proj["dir"].angle()
 		var center: Vector2 = proj["pos"] + Vector2(8, 8)
 		for e in enemies:
+			if _is_untouchable(e):
+				continue
 			if center.distance_to(_enemy_center(e)) < HOMING_HIT_RADIUS:
 				e["hp"] -= proj["dmg"] * _damage_mult(proj["src"], e)
 				_flash_health_bar(e)
@@ -1614,6 +1978,16 @@ func _update_enemies(delta: float) -> void:
 			e["push_left"] -= step
 			e["x"] = min(e["x"] + step, float(GRID_LEFT + COLS * CELL))
 			e["node"].position.x = e["x"]
+			continue
+
+		# Kradziez lupu (1.7): czekajacy na powrot i uciekajacy z lupem.
+		if e.has("away"):
+			e["away"] -= delta
+			if e["away"] <= 0.0:
+				_loot_thief_returns(e)
+			continue
+		if e.has("carrying"):
+			_move_loot_carrier(e, delta)
 			continue
 
 		# Tryby dodatkow: skret do Drzewka, kradziez skarbow, odciaganie klatek.
@@ -1654,10 +2028,7 @@ func _update_enemies(delta: float) -> void:
 				blocking_plant["hp"] -= e["bite_dmg"] / toughness
 				_flash_health_bar(blocking_plant)
 				_animate_bite(e, blocking_plant)
-				if bpt["role"] == "melee":
-					e["hp"] -= bpt["counter_dmg"] * _plant_boost(blocking_plant) * blocking_plant["power"] * _damage_mult(blocking_plant["type_idx"], e)
-					_flash_health_bar(e)
-					_animate_melee_punch(blocking_plant, e["node"].position + e["node"].size / 2.0)
+				# Brokul oddaje sam co counter_interval (patrz _update_plants), nie tylko przy ugryzieniu.
 				if blocking_plant["hp"] <= 0:
 					_plant_beaten(blocking_plant)
 		else:
@@ -1762,10 +2133,9 @@ func _on_mower_pressed(row: int) -> void:
 	no_btn.size = Vector2(230, 80)
 	no_btn.pressed.connect(_close_pause_layer)
 	panel.add_child(no_btn)
-	var buy_btn := _make_dialog_button(Lang.f("buy_for_rubies", [GameState.MOWER_RUBIES]), STAY_BTN_COLOR, Vector2(300, 170))
+	var buy_btn := _make_dialog_button("", STAY_BTN_COLOR, Vector2(300, 170))
 	buy_btn.size = Vector2(230, 80)
-	buy_btn.add_theme_font_size_override("font_size", 20)
-	buy_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UiIcons.price_button(buy_btn, Lang.t("mower_buy_caption"), GameState.MOWER_RUBIES, UiIcons.CURRENCY_RUBIES)
 	buy_btn.pressed.connect(func():
 		_close_pause_layer()
 		_buy_mower(row))
@@ -1797,7 +2167,7 @@ func _update_mowers(delta: float) -> void:
 		# Kazdy wrog i kazda kupka dostaja od kosiarki obrazenia tylko raz.
 		var hit: Dictionary = mower["hit"]
 		for e in enemies:
-			if e["row"] == row and e["x"] <= node.position.x + MOWER_SIZE and not hit.has(e["id"]):
+			if e["row"] == row and not e.has("away") and e["x"] <= node.position.x + MOWER_SIZE and not hit.has(e["id"]):
 				hit[e["id"]] = true
 				e["hp"] = e["hp"] - MOWER_DAMAGE if e["is_boss"] else 0
 		for pile in junk_piles.values().duplicate():
@@ -1819,7 +2189,8 @@ func _enemy_base_modulate(e: Dictionary) -> Color:
 
 # Ognioroslinka: plonacy wrog traci HP rownomiernie przez caly czas palenia.
 func _update_burn(e: Dictionary, delta: float) -> void:
-	if e["burn_timer"] <= 0.0:
+	# Nietykalny szkodnik (zwirowa sciezka) nie traci zycia od ognia.
+	if e["burn_timer"] <= 0.0 or _is_untouchable(e):
 		return
 	var tick: float = min(delta, e["burn_timer"])
 	e["burn_timer"] -= delta
@@ -1842,6 +2213,9 @@ func _kill_enemy(e: Dictionary) -> void:
 	if not enemies.has(e):
 		return
 	_release_stolen_drop(e)
+	# Zabity w drodze z lupem: gracz dostaje lup (patrz "Kradziez lupu").
+	if e.has("carrying"):
+		_loot_recovered(e)
 	if event_rules.has("coin_hunt") and randf() < EventData.HUNT_DROP_CHANCE:
 		_spawn_coin_drop(e["node"].position)
 	if modes != null:
@@ -1856,6 +2230,83 @@ func _kill_enemy(e: Dictionary) -> void:
 		_duel_send_enemy()
 	if endless:
 		_update_hud()
+
+# --- Kradziez lupu (1.7) ---
+# Wspolny mechanizm dla trybow, w ktorych szkodnik kradnie przedmiot z planszy
+# (Skarby w ziemi, Uwolnij zwierzatka, Ogrodowa poczta i kazdy przyszly tryb z lupem).
+# API (wywoluje tryb, np. z AddonModes.move_enemy):
+#   var ok: bool = m.carry_loot(e, icon, on_recovered, on_lost)
+#     e            - szkodnik (slownik z enemies), ktory doszedl do przedmiotu
+#     icon         - Control rysowany NAD szkodnikiem; main.gd go przejmuje i zwalnia
+#     on_recovered - Callable(e): szkodnik zginal w drodze -> gracz dostaje lup od razu
+#     on_lost      - Callable(e) (opcjonalnie): wyniosl lup poza prawa krawedz -> lup przepadl
+#   Wywolujacy sam zdejmuje przedmiot z planszy przed wywolaniem i sam wie, co to jest
+#   (dane lupu trzyma w domknieciach Callable). Zwraca false, gdy szkodnik juz cos niesie.
+#   Dalej: szkodnik zawraca (odwrocony sprite) i idzie w prawo z normalna predkoscia
+#   (spowolnienia dzialaja), rosliny moga go ranic, a w 10. kolumnie jest nietykalny.
+#   Wyjscie poza plansze: on_lost, potem 2 s (LOOT_RETURN_DELAY) klucz e["away"]
+#   (niewidoczny, nietykalny, plansza nadal "zajeta") i powrot z prawej tym samym
+#   rzedem z pozostalym zyciem - dalej zwykly wrog. e["carrying"] istnieje tylko, gdy niesie lup.
+func carry_loot(e: Dictionary, icon: Control, on_recovered: Callable, on_lost := Callable()) -> bool:
+	if e.has("carrying") or e.has("away") or not enemies.has(e):
+		return false
+	var node: Control = e["node"]
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.z_index = 2
+	icon.position = Vector2(node.size.x / 2.0 - icon.size.x / 2.0, -icon.size.y * 0.7)
+	node.add_child(icon)
+	if node is TextureRect:
+		node.flip_h = true
+	e["carrying"] = {"icon": icon, "recovered": on_recovered, "lost": on_lost}
+	e["bite_timer"] = 0.0
+	return true
+
+# Ruch szkodnika z lupem: w prawo, z normalna predkoscia.
+func _move_loot_carrier(e: Dictionary, delta: float) -> void:
+	var slow_mult: float = e["slow_factor"] if e["slow_timer"] > 0.0 else 1.0
+	if modes != null:
+		slow_mult *= modes.enemy_speed(e)
+	e["x"] += e["speed"] * slow_mult * delta
+	e["node"].position.x = e["x"]
+	if e["slow_timer"] <= 0.0 or e["slow_factor"] > 0.0:
+		e["anim_t"] += delta
+		var wave := sin(e["anim_t"] * 10.0 + e["phase"])
+		e["node"].position.y = e["base_y"] + wave * 3.0
+		e["node"].rotation = wave * 0.08
+	if e["slow_timer"] > 0.0:
+		e["slow_timer"] -= delta
+		if e["slow_timer"] <= 0.0:
+			e["node"].modulate = _enemy_base_modulate(e)
+	if e["x"] >= GRID_LEFT + COLS * CELL:
+		_loot_escaped(e)
+
+func _loot_escaped(e: Dictionary) -> void:
+	var carry: Dictionary = e["carrying"]
+	e.erase("carrying")
+	if is_instance_valid(carry["icon"]):
+		carry["icon"].queue_free()
+	if carry["lost"].is_valid():
+		carry["lost"].call(e)
+	e["away"] = LOOT_RETURN_DELAY
+	e["x"] = float(GRID_LEFT + COLS * CELL)
+	e["node"].position.x = e["x"]
+	e["node"].visible = false
+
+func _loot_thief_returns(e: Dictionary) -> void:
+	e.erase("away")
+	e["bite_timer"] = 0.0
+	e["node"].visible = true
+	e["node"].position.y = e["base_y"]
+	if e["node"] is TextureRect:
+		e["node"].flip_h = false
+
+func _loot_recovered(e: Dictionary) -> void:
+	var carry: Dictionary = e["carrying"]
+	e.erase("carrying")
+	if is_instance_valid(carry["icon"]):
+		carry["icon"].queue_free()
+	if carry["recovered"].is_valid():
+		carry["recovered"].call(e)
 
 func _plant_ahead(e: Dictionary) -> Variant:
 	var col := int((e["x"] - GRID_LEFT) / CELL)
@@ -2057,6 +2508,8 @@ func _update_gusts(delta: float) -> void:
 	for gust in active_gusts.duplicate():
 		gust["x"] += GUST_SPEED * delta
 		for e in enemies:
+			if _is_untouchable(e):
+				continue
 			if e["row"] == gust["row"] and e["x"] <= gust["x"] + CELL / 2.0 and not gust["hit"].has(e):
 				gust["hit"].append(e)
 				if gust["dmg"] > 0.0:
@@ -2102,6 +2555,8 @@ func _trigger_bomb(plant: Dictionary, pt: Dictionary) -> void:
 	GameState.record_bingo("one_shot")
 	var dead := []
 	for e in enemies:
+		if _is_untouchable(e):
+			continue
 		if abs(e["row"] - plant["row"]) <= radius_cells and abs(e["x"] - blast_x) <= CELL * (radius_cells + 0.9):
 			e["hp"] -= blast_dmg * _damage_mult(plant["type_idx"], e)
 			_flash_health_bar(e)
@@ -2540,7 +2995,7 @@ func _rebuild_belt_preview() -> void:
 		btn.position = Vector2(GRID_LEFT + 110 + i * (BELT_PREVIEW_TILE + 10), BELT_PREVIEW_Y)
 		btn.size = Vector2(BELT_PREVIEW_TILE, BELT_PREVIEW_TILE)
 		btn.focus_mode = Control.FOCUS_NONE
-		UiIcons.style_button(btn, TILE_BG_COLOR, 10)
+		UiIcons.style_tile_button(btn, TILE_BG_COLOR, 10)
 		btn.disabled = entry["swapped"]
 		var icon := _make_sprite(PLANT_TYPES[entry["plant"]]["texture"], int(BELT_PREVIEW_TILE - 12))
 		icon.position = Vector2(6, 6)
@@ -2729,7 +3184,7 @@ func _update_cover() -> void:
 			cover_cells[c][r].visible = _is_covered(c, r, lit)
 	for e in enemies:
 		var col := clampi(int((e["x"] - GRID_LEFT) / CELL), 0, COLS - 1)
-		e["node"].visible = not _is_covered(col, e["row"], lit)
+		e["node"].visible = not e.has("away") and not _is_covered(col, e["row"], lit)
 	for pile in junk_piles.values():
 		pile["node"].visible = not _is_covered(pile["col"], pile["row"], lit)
 
@@ -2823,7 +3278,7 @@ func _build_snapshot() -> Dictionary:
 		plant_rows.append([p["id"], p["type_idx"], p["node"].position, p["hp"], p["max_hp"], p["boosted"]])
 	var shot_rows := []
 	for s in projectiles + homing_projectiles:
-		shot_rows.append([s["id"], s["node"].position, s["node"].rotation, s["node"].modulate, int(s["node"].size.x)])
+		shot_rows.append([s["id"], s["node"].position, s["node"].rotation, s["node"].get_meta("pcolor", Color(1, 1, 1)), int(s["node"].size.x)])
 	var pile_rows := []
 	for pile in junk_piles.values():
 		pile_rows.append([_cell_key(pile["col"], pile["row"]), pile["node"].position, pile["hp"], pile["max_hp"]])
@@ -2959,8 +3414,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		seen[key] = true
 		var view: Dictionary = net_views.get(key, {})
 		if view.is_empty():
-			view = _add_view(key, _make_sprite(THORN_TEXTURE, row[4]), row[1])
-			view["node"].modulate = row[3]
+			view = _add_view(key, _make_projectile_node(row[3], row[4]), row[1])
 		view["target"] = row[1]
 		view["node"].rotation = row[2]
 	for row in s["piles"]:

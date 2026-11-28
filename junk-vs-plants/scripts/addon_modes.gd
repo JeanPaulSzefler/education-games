@@ -330,7 +330,7 @@ func recharge_time(type_idx: int, recharge: float) -> float:
 
 # Sortowanie: kolor pojemnika rosliny i wroga decyduje o sile ciosu.
 func damage_mult(src_type: int, e: Dictionary) -> float:
-	if not rules.has("sorting") or src_type < 0 or not e.has("bin"):
+	if not rules.has("sorting") or src_type < 0 or not e.has("bin") or not plant_bins.has(src_type):
 		return 1.0
 	return SORT_MATCH if plant_bins.get(src_type, "") == e["bin"] else SORT_MISMATCH
 
@@ -340,7 +340,7 @@ func blocks_waves() -> bool:
 # --- Zdarzenia z planszy ---
 # Tapniecie pola, zanim main.gd sprobuje cos posadzic. true = obsluzone tutaj.
 func on_tile_tap(col: int, row: int) -> bool:
-	if rod_pending:
+	if rod_pending and col < m.SAFE_COL:
 		rod_pending = false
 		rod_cell = Vector2i(col, row)
 		var rod := _rect(_cell_pos(col, row) + Vector2(m.CELL / 2.0 - 3, 6), Vector2(6, m.CELL - 20), Color(0.6, 0.6, 0.65))
@@ -353,10 +353,10 @@ func on_tile_tap(col: int, row: int) -> bool:
 		_rect(_cell_pos(0, row) + Vector2(4, 4), Vector2(14, 14), Color(1.0, 1.0, 0.4, 0.9))
 		_say("")
 		return true
-	if bridge_mode:
+	if bridge_mode and col < m.SAFE_COL:
 		_try_build_bridge(col, row)
 		return true
-	if giant_selected:
+	if giant_selected and col < m.SAFE_COL:
 		_try_place_giant(col, row)
 		return true
 	if rules.has("transplant") and m.selected_plant_type < 0 and not m.remove_mode and not m.fertilizer_mode:
@@ -367,6 +367,8 @@ func on_tile_tap(col: int, row: int) -> bool:
 func can_place(_type_idx: int, col: int, row: int) -> String:
 	if rules.has("puzzle") and puzzle_started:
 		return Lang.t("am_puzzle_locked")
+	if col >= m.SAFE_COL:
+		return Lang.t("safe_path_here")
 	if rules.has("river_row") and row == rules["river_row"] and not bridges.has(m._cell_key(col, row)):
 		return Lang.t("am_river_no_plant")
 	return ""
@@ -375,7 +377,7 @@ func on_plant_placed(plant: Dictionary) -> void:
 	if rules.has("treasures"):
 		_reveal_treasure(plant["col"], plant["row"])
 	if rules.has("sorting"):
-		_add_bin_badge(plant["node"], plant_bins.get(plant["type_idx"], ""))
+		_add_soil_patch(plant["node"], plant_bins.get(plant["type_idx"], ""))
 
 func can_remove(plant: Dictionary) -> bool:
 	return not plant.get("tree", false) and not fixed_plants.has(plant)
@@ -386,7 +388,7 @@ func on_enemy_spawned(e: Dictionary) -> void:
 		e["node"].self_modulate.a = GHOST_ALPHA
 	if rules.has("sorting"):
 		e["bin"] = AddonData.BOSS_BINS[e["boss_type_idx"]] if e["is_boss"] else AddonData.ENEMY_BINS[e["type_idx"]]
-		_add_bin_badge(e["node"], e["bin"])
+		_add_bin_shadow(e["node"], e["bin"])
 	if pending_frogs > 0 and not e["is_boss"]:
 		pending_frogs -= 1
 		_frog_eats(e)
@@ -635,7 +637,7 @@ func _setup_tree() -> void:
 
 # --- Skarby ---
 func _setup_treasures() -> void:
-	var cells := _free_cells(0, m.COLS - 1)
+	var cells := _free_cells(0, m.SAFE_COL - 1)
 	cells.shuffle()
 	for k in range(min(rules["treasures"], cells.size())):
 		var roll := randf()
@@ -660,6 +662,10 @@ func _reveal_treasure(col: int, row: int) -> void:
 	var kind: String = treasures[key]
 	treasures.erase(key)
 	_clear_mark(key)
+	_grant_treasure(kind)
+
+# Nagroda ze skarbu (odkopanego przez roslinke albo odzyskanego od zlodzieja).
+func _grant_treasure(kind: String) -> void:
 	if kind == "fertilizer" and m.fertilizer >= m._fertilizer_limit():
 		kind = "water"
 	match kind:
@@ -676,13 +682,18 @@ func _reveal_treasure(col: int, row: int) -> void:
 	_say(Lang.t("am_treasure_" + kind))
 	m._update_hud()
 
+# Szkodnik, ktory dojdzie do zakopanego skarbu, podnosi go (1.7, m.carry_loot):
+# zabity w drodze oddaje skarb graczowi, wyniesiony poza plansze - skarb przepada.
 func _steal_treasure(e: Dictionary) -> void:
-	var col := clampi(int((e["x"] - m.GRID_LEFT) / m.CELL), 0, m.COLS - 1)
+	var col := clampi(int((e["x"] - m.GRID_LEFT) / m.CELL), 0, m.SAFE_COL - 1)
 	var key: String = m._cell_key(col, e["row"])
-	if treasures.has(key) and e["x"] < m.GRID_LEFT + (col + 0.5) * m.CELL:
-		treasures.erase(key)
-		_clear_mark(key)
-		_say(Lang.t("am_treasure_stolen"))
+	if treasures.has(key) and e["x"] < m.GRID_LEFT + (col + 0.5) * m.CELL and not e.has("carrying"):
+		var kind: String = treasures[key]
+		var chest := UiIcons.chest(36)
+		if m.carry_loot(e, chest, func(_who): _grant_treasure(kind), func(_who): _say(Lang.t("am_treasure_lost"))):
+			treasures.erase(key)
+			_clear_mark(key)
+			_say(Lang.t("am_treasure_carried"))
 
 func _clear_mark(key: String) -> void:
 	if treasure_marks.has(key):
@@ -690,6 +701,47 @@ func _clear_mark(key: String) -> void:
 		treasure_marks.erase(key)
 
 # --- Zagadka obronna ---
+# Podglad fali (Zagadka): przed Startem na prawym brzegu (na zwirowej sciezce)
+# widac, ktore smieci przyjda ktorym rzedem i ile ich jest.
+var puzzle_preview: Array = []
+
+func _build_puzzle_preview(wave: Array) -> void:
+	var counts := {}
+	var order := {}
+	for entry in wave:
+		var key := "%d_%d" % [entry["row"], entry["type"]]
+		counts[key] = counts.get(key, 0) + 1
+		if not order.has(entry["row"]):
+			order[entry["row"]] = []
+		if not order[entry["row"]].has(entry["type"]):
+			order[entry["row"]].append(entry["type"])
+	var caption := Label.new()
+	caption.text = Lang.t("am_puzzle_incoming")
+	caption.position = Vector2(m.GRID_LEFT + (m.COLS - 2) * m.CELL, m.GRID_TOP - 26)
+	caption.size = Vector2(2 * m.CELL, 24)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	caption.add_theme_font_size_override("font_size", 16)
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(caption)
+	puzzle_preview.append(caption)
+	for row in order.keys():
+		var x := 4.0
+		for type_idx in order[row]:
+			var icon: Control = m._make_sprite(m.ENEMY_TYPES[type_idx]["texture"], 32)
+			icon.position = _cell_pos(m.SAFE_COL, row) + Vector2(x, 26)
+			m.add_child(icon)
+			puzzle_preview.append(icon)
+			var count := Label.new()
+			count.text = "x%d" % counts["%d_%d" % [row, type_idx]]
+			count.position = icon.position + Vector2(0, 30)
+			count.add_theme_font_size_override("font_size", 15)
+			count.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+			count.add_theme_constant_override("outline_size", 4)
+			count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			m.add_child(count)
+			puzzle_preview.append(count)
+			x += 40.0
+
 func _setup_puzzle() -> void:
 	var puzzle: Dictionary = AddonData.PUZZLES[stage]
 	for entry in puzzle["plants"]:
@@ -710,7 +762,11 @@ func _setup_puzzle() -> void:
 		puzzle_started = true
 		m.selected_plant_type = -1
 		puzzle_button.queue_free()
+		for node in puzzle_preview:
+			node.queue_free()
+		puzzle_preview.clear()
 		_say(Lang.t("am_puzzle_go")))
+	_build_puzzle_preview(puzzle["wave"])
 	_say(Lang.t("am_puzzle_hint"))
 	m._update_hud()
 
@@ -739,14 +795,38 @@ func _setup_cages() -> void:
 			"bar": bar, "hurt_timer": m.HEALTH_BAR_HIDE_DELAY + 1.0, "cage": animal,
 		}
 
-# Wrog, ktory dojdzie do klatki, odciaga ja z planszy.
+# Klatka z zwierzatkiem (ikona klatki z zwierzatkiem w srodku).
+func _make_cage_icon(animal: String, size: float) -> Control:
+	var node := UiIcons.cage(size)
+	var pet := UiIcons.animal(animal, size * 0.55)
+	pet.position = Vector2(size, size) * 0.225
+	node.add_child(pet)
+	# Prety klatki przed zwierzatkiem.
+	node.move_child(pet, 0)
+	return node
+
+# Wrog, ktory dojdzie do klatki, podnosi ja (1.7, m.carry_loot): zabity w drodze
+# uwalnia zwierzatko (tam, gdzie zginal), wyniesiony poza plansze - klatka przepada.
 func _drag_cage(e: Dictionary) -> void:
+	if e.has("carrying") or e.has("away"):
+		return
 	for pile in m.junk_piles.values():
 		if pile.has("cage") and pile["row"] == e["row"] and abs(m._pile_x(pile) - e["x"]) < m.CELL * 0.4:
-			pile["lost"] = true
-			m._remove_pile(pile)
-			_say(Lang.t("am_cage_lost"))
+			var animal: String = pile["cage"]
+			var icon := _make_cage_icon(animal, 44)
+			var pile_copy: Dictionary = pile
+			if m.carry_loot(e, icon, func(who): _release_carried_animal(pile_copy, who), func(_who): _say(Lang.t("am_cage_lost"))):
+				m.junk_piles.erase(m._cell_key(pile["col"], pile["row"]))
+				pile["node"].queue_free()
+				_say(Lang.t("am_cage_carried"))
 			return
+
+# Zwierzatko z odzyskanej klatki: pojawia sie w polu, w ktorym zginal zlodziej.
+func _release_carried_animal(pile: Dictionary, thief: Dictionary) -> void:
+	var col := clampi(int((thief["x"] - m.GRID_LEFT) / m.CELL), 0, m.SAFE_COL - 1)
+	pile["col"] = col
+	pile["row"] = thief["row"]
+	_free_animal(pile)
 
 func _free_animal(pile: Dictionary) -> void:
 	var animal: String = pile["cage"]
@@ -757,7 +837,9 @@ func _free_animal(pile: Dictionary) -> void:
 			var col: int = pile["col"]
 			var row: int = pile["row"]
 			# Kupka znika z planszy dopiero po tej klatce - jez staje od razu.
-			m.junk_piles.erase(m._cell_key(col, row))
+			if m.junk_piles.get(m._cell_key(col, row)) == pile:
+				m.junk_piles.erase(m._cell_key(col, row))
+			col = _nearest_free_col(col, row)
 			var saved_water: int = m.water
 			m.water = 99999
 			if m._place_plant(wall, col, row, 1.0) == "":
@@ -777,7 +859,7 @@ func _free_animal(pile: Dictionary) -> void:
 		"frog":
 			var target: Dictionary = {}
 			for e in m.enemies:
-				if not e["is_boss"]:
+				if not e["is_boss"] and e["hp"] > 0:
 					target = e
 					break
 			if target.is_empty():
@@ -826,7 +908,7 @@ func _spawn_seed(origin: Vector2) -> void:
 func _collect_seed(drop: Dictionary) -> void:
 	seed_drops.erase(drop)
 	drop["node"].queue_free()
-	seeds += 2 if help == "double_seeds" and m.current_wave < DOUBLE_SEED_WAVES else 1
+	seeds += 2 if help == "double_seeds" and m.current_wave <= DOUBLE_SEED_WAVES else 1
 	while seeds >= SEEDS_PER_PLANT:
 		seeds -= SEEDS_PER_PLANT
 		var pool: Array = GameState.current_loadout.filter(func(idx): return PlantData.TYPES[idx]["role"] != "vines")
@@ -910,7 +992,7 @@ func _show_giant_choice() -> void:
 		btn.position = Vector2(x, 30)
 		btn.size = Vector2(70, 70)
 		btn.focus_mode = Control.FOCUS_NONE
-		UiIcons.style_button(btn, m.TILE_BG_COLOR, 10)
+		UiIcons.style_tile_button(btn, m.TILE_BG_COLOR, 10)
 		var icon := UiIcons.plant_icon(idx, 58)
 		icon.position = Vector2(6, 6)
 		btn.add_child(icon)
@@ -960,7 +1042,7 @@ func _giant_cost() -> int:
 	return PlantData.TYPES[giant_type]["cost"] * 2
 
 func _try_place_giant(col: int, row: int) -> void:
-	if col >= m.COLS - 1 or row >= m.ROWS - 1:
+	if col >= m.SAFE_COL - 1 or row >= m.ROWS - 1:
 		_say(Lang.t("am_giant_no_room"))
 		return
 	var cells := [Vector2i(col, row), Vector2i(col + 1, row), Vector2i(col, row + 1), Vector2i(col + 1, row + 1)]
@@ -1051,15 +1133,23 @@ func _show_swarm_choice() -> void:
 	_say(Lang.t("am_bonus_choose"))
 
 # --- Sortowanie smieci ---
+# Pojemnik dostaja tylko rosliny strzelajace (GameState.SHOOTING_ROLES); Kaktus,
+# Megakaktus i inne niestrzelajace nie maja koloru i bija zwykla sila. Na planszy
+# kolor pokazuje polprzezroczyste pole ziemi pod roslina i barwny cien pod smieciem.
 func _setup_sorting() -> void:
 	var colors := [AddonData.BIN_YELLOW, AddonData.BIN_BLUE, AddonData.BIN_BLACK]
 	colors.shuffle()
 	var deck: Array = GameState.current_loadout.duplicate()
 	deck.shuffle()
-	for k in range(deck.size()):
-		plant_bins[deck[k]] = colors[k % colors.size()]
+	var k := 0
+	for idx in deck:
+		if GameState.SHOOTING_ROLES.has(PlantData.TYPES[idx]["role"]):
+			plant_bins[idx] = colors[k % colors.size()]
+			k += 1
 	for tile in m.plant_tiles:
-		var badge := _bin_badge(plant_bins.get(tile["plant_idx"], ""), 22)
+		if not plant_bins.has(tile["plant_idx"]):
+			continue
+		var badge := _bin_badge(plant_bins[tile["plant_idx"]], 22)
 		badge.position = Vector2(m.TILE_ICON_SIZE - 10, 4)
 		tile["button"].add_child(badge)
 	_say(Lang.t("am_sorting_hint"))
@@ -1074,9 +1164,43 @@ func _bin_badge(bin: String, size: float) -> Control:
 	badge.add_theme_stylebox_override("panel", sb)
 	return badge
 
-func _add_bin_badge(node: Control, bin: String) -> void:
+# Pole ziemi pod roslina w kolorze pojemnika (dziecko rosliny rysowane za nia).
+func _add_soil_patch(node: Control, bin: String) -> void:
 	if bin == "":
 		return
-	var badge := _bin_badge(bin, 20)
-	badge.position = Vector2(node.size.x - 18, -4)
-	node.add_child(badge)
+	var color: Color = AddonData.BIN_COLORS.get(bin, Color(0.5, 0.5, 0.5))
+	color.a = 0.55
+	var patch := Panel.new()
+	patch.size = Vector2(m.CELL - 8, m.CELL - 8)
+	patch.position = Vector2(-4, -4)
+	patch.show_behind_parent = true
+	patch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	patch.add_theme_stylebox_override("panel", UiIcons.round_style(color, 14))
+	node.add_child(patch)
+
+# Kolorowy cien (elipsa) pod smieciem w kolorze jego pojemnika.
+func _add_bin_shadow(node: Control, bin: String) -> void:
+	if bin == "":
+		return
+	var color: Color = AddonData.BIN_COLORS.get(bin, Color(0.5, 0.5, 0.5))
+	color.a = 0.7
+	var shadow := Polygon2D.new()
+	var pts := PackedVector2Array()
+	for i in range(20):
+		pts.append(Vector2(cos(TAU * i / 20.0), sin(TAU * i / 20.0)))
+	shadow.polygon = pts
+	shadow.scale = Vector2(node.size.x * 0.42, 9.0)
+	shadow.position = Vector2(node.size.x / 2.0, node.size.y - 4.0)
+	shadow.color = color
+	shadow.show_behind_parent = true
+	node.add_child(shadow)
+
+# Najblizsza wolna kolumna (0..SAFE_COL-1) w danym rzedzie, zaczynajac od col.
+func _nearest_free_col(col: int, row: int) -> int:
+	for d in range(m.SAFE_COL):
+		for c in [col - d, col + d]:
+			if c >= 0 and c < m.SAFE_COL:
+				var key: String = m._cell_key(c, row)
+				if m.grid_occupancy[c][row] == null and not m.blocked_cells.has(key) and not m.junk_piles.has(key):
+					return c
+	return col

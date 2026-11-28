@@ -34,6 +34,10 @@ extends RefCounted
 # Kolejnosc w tablicy = indeksy zapisane w talii gracza (savegame), wiec nowe
 # rosliny dopisujemy zawsze na koncu.
 #
+# projectile_color: kolor pocisku strzelajacej rosliny (rysowany z zielona obwodka i listkiem);
+#       Color(1, 1, 1) = zielony kolec jak dawniej (Pokrzywa). counter_interval: co ile s
+#       bije Brokul ("melee") - sam, gdy szkodnik jest blisko.
+#
 # description: krotki opis dla dziecka - pokazywany przy odblokowaniu rosliny
 # na sciezce, w "Opisie gry" i w "Moich roslinkach".
 const UPGRADE_EFFECTS := {
@@ -53,7 +57,7 @@ const UPGRADE_EFFECTS := {
 const TYPES := [
 	{
 		"name": "Kukurydza", "recharge": 5.0, "cost": 50, "hp": 100, "role": "shooter",
-		"dmg": 20, "interval": 1.2, "unlock_level": 1,
+		"dmg": 20, "interval": 1.2, "unlock_level": 1, "projectile_color": Color(1.0, 0.85, 0.2),
 		"texture": "res://assets/sprites/plants/corn.png",
 		"description": "Strzela ziarnami w smieci w swoim rzedzie.",
 	},
@@ -71,13 +75,13 @@ const TYPES := [
 	},
 	{
 		"name": "Pokrzywa", "recharge": 5.0, "cost": 60, "hp": 90, "role": "shooter",
-		"dmg": 26, "interval": 1.2, "pierce": true, "unlock_level": 48,
+		"dmg": 26, "interval": 1.2, "pierce": true, "unlock_level": 48, "projectile_color": Color(1, 1, 1),
 		"texture": "res://assets/sprites/plants/nettle.png",
 		"description": "Parzace pociski leca przez caly rzad i rania kazdego smiecia po drodze.",
 	},
 	{
 		"name": "Bitny Brokul", "recharge": 8.0, "cost": 60, "hp": 220, "role": "melee",
-		"counter_dmg": 30, "unlock_level": 34,
+		"counter_dmg": 30, "counter_interval": 1.0, "unlock_level": 34,
 		"texture": "res://assets/sprites/plants/broccoli.png",
 		"description": "Kiedy smiec zaczyna go gryzc, Brokul oddaje mu piesciami.",
 	},
@@ -107,7 +111,7 @@ const TYPES := [
 	},
 	{
 		"name": "Aronia", "recharge": 5.0, "cost": 60, "hp": 100, "role": "volley",
-		"dmg": 25, "interval": 1.6, "range_cells": 2, "volley_count": 4, "unlock_level": 43,
+		"dmg": 25, "interval": 1.6, "range_cells": 2, "volley_count": 4, "unlock_level": 43, "projectile_color": Color(0.65, 0.35, 0.9),
 		"texture": "res://assets/sprites/plants/aronia.png",
 		"description": "Strzela tylko blisko (2 pola), ale 4 pociskami naraz.",
 	},
@@ -120,7 +124,7 @@ const TYPES := [
 	},
 	{
 		"name": "Roza", "recharge": 10.0, "cost": 80, "hp": 100, "role": "aimed",
-		"dmg": 20, "interval": 1.3, "unlock_level": 52,
+		"dmg": 20, "interval": 1.3, "unlock_level": 52, "projectile_color": Color(1.0, 0.45, 0.6),
 		"texture": "res://assets/sprites/plants/rose.png",
 		"description": "Strzela w smiecia najblizej domu w dowolnym rzedzie - pocisk leci za nim.",
 	},

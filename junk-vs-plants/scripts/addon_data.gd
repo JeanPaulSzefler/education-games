@@ -67,16 +67,16 @@ const ADDONS := [
 	# Mini-gry z ankiet 2026-11-28. kind "minigame": wlasna scena ("scene");
 	# "thresholds" - progi wyniku jednej gry, "stars": true - 5 etapow z gwiazdkami.
 	{"id": "whack", "kind": "minigame", "scene": "res://scenes/minigames/Whack.tscn",
-		"thresholds": [{"score": 15, "saplings": 1}, {"score": 30, "saplings": 2}, {"score": 50, "saplings": 3}]},
+		"thresholds": [{"score": 15, "saplings": 1}, {"score": 30, "saplings": 2}, {"score": 40, "saplings": 3}]},
 	{"id": "vine_snake", "kind": "minigame", "scene": "res://scenes/minigames/VineSnake.tscn",
-		"thresholds": [{"score": 8, "saplings": 1}, {"score": 15, "saplings": 2}, {"score": 25, "saplings": 3}]},
+		"thresholds": [{"score": 10, "saplings": 1}, {"score": 18, "saplings": 2}, {"score": 28, "saplings": 3}]},
 	{"id": "singing_flowers", "kind": "minigame", "scene": "res://scenes/minigames/SingingFlowers.tscn",
 		"thresholds": [{"score": 5, "saplings": 1}, {"score": 8, "saplings": 2}, {"score": 12, "saplings": 3}]},
 	{"id": "differences", "kind": "minigame", "scene": "res://scenes/minigames/Differences.tscn", "stars": true},
 	{"id": "bee_flight", "kind": "minigame", "scene": "res://scenes/minigames/BeeFlight.tscn",
 		"thresholds": [{"score": 10, "saplings": 1}, {"score": 25, "saplings": 2}, {"score": 45, "saplings": 3}]},
 	{"id": "bed_blocks", "kind": "minigame", "scene": "res://scenes/minigames/BedBlocks.tscn",
-		"thresholds": [{"score": 300, "saplings": 1}, {"score": 800, "saplings": 2}, {"score": 1500, "saplings": 3}]},
+		"thresholds": [{"score": 250, "saplings": 1}, {"score": 600, "saplings": 2}, {"score": 1200, "saplings": 3}]},
 	{"id": "pot_tower", "kind": "minigame", "scene": "res://scenes/minigames/PotTower.tscn",
 		"thresholds": [{"score": 10, "saplings": 1}, {"score": 20, "saplings": 2}, {"score": 35, "saplings": 3}]},
 	{"id": "seed_throw", "kind": "minigame", "scene": "res://scenes/minigames/SeedThrow.tscn",
@@ -85,7 +85,7 @@ const ADDONS := [
 		"thresholds": [{"score": 4, "saplings": 1}, {"score": 5, "saplings": 2}, {"score": 6, "saplings": 3}]},
 	{"id": "pipes", "kind": "minigame", "scene": "res://scenes/minigames/Pipes.tscn", "stars": true},
 	{"id": "frog_jump", "kind": "minigame", "scene": "res://scenes/minigames/FrogJump.tscn",
-		"thresholds": [{"score": 15, "saplings": 1}, {"score": 35, "saplings": 2}, {"score": 60, "saplings": 3}]},
+		"thresholds": [{"score": 12, "saplings": 1}, {"score": 25, "saplings": 2}, {"score": 40, "saplings": 3}]},
 	{"id": "veggie_sudoku", "kind": "minigame", "scene": "res://scenes/minigames/VeggieSudoku.tscn", "stars": true},
 	{"id": "four_row", "kind": "minigame", "scene": "res://scenes/minigames/FourRow.tscn",
 		"thresholds": [{"score": 1, "saplings": 1}, {"score": 2, "saplings": 2}, {"score": 3, "saplings": 3}]},
@@ -161,34 +161,55 @@ const ENEMY_BINS := ["yellow", "yellow", "blue", "black"]
 # Puszkowy Tyran, Foliowy Duch, Magnetyczny Zlomiarz - zolty; Kompaktor i Kolos - czarny.
 const BOSS_BINS := ["yellow", "yellow", "black", "yellow", "black"]
 
-# --- Zagadka obronna: gotowe plansze. "plants": [indeks rosliny, kolumna, rzad],
-# "deck": rosliny do dosadzenia, "water": krople, "wave": wrogowie jednej fali,
-# "hint": [kolumna, rzad, indeks rosliny] - podpowiedz z pomocy. ---
+# --- Zagadka obronna: gotowe plansze (8.3). "plants": [indeks rosliny, kolumna, rzad]
+# - stale, wstawione z gory; "deck": rosliny do dosadzenia (3-5 rodzajow o roznych
+# cenach); "water": krople (nie przybywa ich w trakcie); "wave": wrogowie jednej fali
+# w kolejnosci wypuszczania (co 1,1 s); "hint": [kolumna, rzad, indeks rosliny] -
+# podpowiedz z pomocy, pole z zamierzonego rozwiazania. Sadzi sie w kolumnach 0-8
+# (9. to zwirowa sciezka). Indeksy: 0 Kukurydza 50, 2 Lisc 50, 3 Pokrzywa 60, 5 Mroz 10,
+# 6 Bumorzech 90, 8 Ogniorosl. 15, 11 Roza 80; wrogowie: 0 Butelka, 1 Puszka, 2 Golem.
+# Wszystkie rzedy maja wrogow, a "Kukurydza wszedzie" (5 x 50 = 250) przekracza
+# budzet kazdej planszy, wiec trzeba dobrac tanie rosliny do lekkich rzedow i mocne
+# do ciezkich. Zamierzone rozwiazania sprawdza tests/board_puzzle_sim.gd.
 const PUZZLES := [
+	# 1. Lekkie rzedy. Rozwiazanie: Kukurydza w rz.0 i rz.4 (po 2 wrogow, 100), Ogniorosl.
+	# w rz.1 i rz.3 (po 1 wrogu, 30) = 130 z 140. Rzad 2 broni stala Kukurydza.
 	{
-		"plants": [[0, 0, 2]], "deck": [0], "water": 100,
-		"wave": [{"type": 0, "row": 0}, {"type": 0, "row": 2}, {"type": 0, "row": 4}, {"type": 1, "row": 0}, {"type": 1, "row": 4}],
+		"plants": [[0, 0, 2]], "deck": [0, 8, 5], "water": 140,
+		"wave": [{"type": 1, "row": 0}, {"type": 1, "row": 0}, {"type": 0, "row": 1}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 1, "row": 3}, {"type": 0, "row": 4}, {"type": 0, "row": 4}],
 		"hint": [0, 0, 0],
 	},
+	# 2. Jeden rzad to 12 Butelek. Rozwiazanie: Pokrzywa w rz.1 (60; jej pocisk przebija
+	# caly rzad), Kukurydza w rz.2 (50), Ogniorosl. w rz.0 i rz.4 (30) = 140 z 150.
+	# Rz.3 (3 Puszki) broni stala Kukurydza. Lisc Bananowca i tak nie zabija.
 	{
-		"plants": [[0, 0, 1], [0, 0, 3]], "deck": [0, 2], "water": 150,
-		"wave": [{"type": 2, "row": 2}, {"type": 0, "row": 1}, {"type": 0, "row": 3}, {"type": 1, "row": 0}, {"type": 1, "row": 4}, {"type": 0, "row": 2}],
-		"hint": [1, 2, 0],
+		"plants": [[0, 0, 3]], "deck": [0, 3, 2, 8], "water": 150,
+		"wave": [{"type": 1, "row": 0}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 0, "row": 1}, {"type": 1, "row": 2}, {"type": 1, "row": 3}, {"type": 1, "row": 3}, {"type": 1, "row": 3}, {"type": 1, "row": 4}],
+		"hint": [0, 1, 3],
 	},
+	# 3. Trzy Butelki w rz.1-3 wchodza obok siebie: Bumorzech (90) w rz.2 zalatwia je
+	# wszystkie (wybuch 3x3 pola). Rozwiazanie: Bumorzech w rz.2, Kukurydza w rz.0
+	# (Golem) i rz.4 (2 Puszki) = 190 z 200. Tansze Ogniorosl. nie zatrzymuja drugiej
+	# Butelki w rz.1.
 	{
-		"plants": [[0, 0, 0], [0, 0, 4], [2, 3, 2]], "deck": [0, 5], "water": 130,
-		"wave": [{"type": 2, "row": 2}, {"type": 2, "row": 2}, {"type": 1, "row": 1}, {"type": 1, "row": 3}, {"type": 0, "row": 0}, {"type": 0, "row": 4}, {"type": 1, "row": 1}],
-		"hint": [0, 2, 0],
+		"plants": [], "deck": [0, 6, 8, 5, 2], "water": 200,
+		"wave": [{"type": 0, "row": 2}, {"type": 0, "row": 1}, {"type": 0, "row": 3}, {"type": 0, "row": 1}, {"type": 2, "row": 0}, {"type": 1, "row": 4}, {"type": 1, "row": 4}],
+		"hint": [3, 2, 6],
 	},
+	# 4. Dwa ciezkie rzedy (5 Golemow w rz.0, 12 Butelek w rz.2) = 2 Pokrzywy (120),
+	# rz.1 (3 Puszki) Kukurydza (50), rz.3 (Gabka) Ogniorosl. (15) = 185 z 200;
+	# rz.4 (2 Puszki) broni stala Kukurydza. Roza (80) jest za droga.
 	{
-		"plants": [[0, 1, 1], [0, 1, 3], [4, 4, 2]], "deck": [0, 6, 8], "water": 160,
-		"wave": [{"type": 2, "row": 0}, {"type": 2, "row": 4}, {"type": 2, "row": 2}, {"type": 0, "row": 1}, {"type": 0, "row": 3}, {"type": 1, "row": 0}, {"type": 1, "row": 4}, {"type": 3, "row": 2}],
-		"hint": [0, 0, 0],
+		"plants": [[0, 0, 4]], "deck": [0, 3, 8, 11, 5], "water": 200,
+		"wave": [{"type": 2, "row": 0}, {"type": 2, "row": 0}, {"type": 2, "row": 0}, {"type": 2, "row": 0}, {"type": 2, "row": 0}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 0, "row": 2}, {"type": 1, "row": 1}, {"type": 1, "row": 1}, {"type": 1, "row": 1}, {"type": 3, "row": 3}, {"type": 1, "row": 4}, {"type": 1, "row": 4}],
+		"hint": [0, 0, 3],
 	},
+	# 5. Cztery Butelki w rz.1-3 (Bumorzech 90 w rz.2), Pokrzywy w rz.0 (4 Golemy) i
+	# rz.4 (12 Butelek) = 120: razem 210 z 215. Bez Bumorzecha nie starcza kropel.
 	{
-		"plants": [[0, 0, 0], [0, 0, 2], [0, 0, 4], [2, 3, 1], [2, 3, 3]], "deck": [0, 6, 7, 5], "water": 200,
-		"wave": [{"type": 2, "row": 1}, {"type": 2, "row": 3}, {"type": 2, "row": 2}, {"type": 0, "row": 0}, {"type": 0, "row": 4}, {"type": 1, "row": 1}, {"type": 1, "row": 3}, {"type": 3, "row": 2}, {"type": 2, "row": 0}],
-		"hint": [1, 2, 0],
+		"plants": [], "deck": [0, 3, 6, 8, 5], "water": 215,
+		"wave": [{"type": 0, "row": 2}, {"type": 0, "row": 1}, {"type": 0, "row": 3}, {"type": 0, "row": 1}, {"type": 2, "row": 0}, {"type": 2, "row": 0}, {"type": 2, "row": 0}, {"type": 2, "row": 0}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}, {"type": 0, "row": 4}],
+		"hint": [3, 2, 6],
 	},
 ]
 

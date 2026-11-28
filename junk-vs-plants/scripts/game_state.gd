@@ -75,6 +75,14 @@ const GARDEN_BONUS_CHANCE := 0.35
 const GARDEN_DEFAULT_PLANT := 3
 const GARDEN_RUSH_RUBIES := 15
 const GARDEN_BEE_SECONDS := 3 * 3600
+# Przywolanie pszczolki za rubiny: przylatuje od razu.
+const BEE_SUMMON_RUBIES := 3
+# Roslimonety za rubiny: {"rubies", "coins"}.
+const COIN_PACKS := [
+	{"rubies": 1, "coins": 50},
+	{"rubies": 5, "coins": 300},
+	{"rubies": 10, "coins": 650},
+]
 const BEE_RETURN_MIN_SECONDS := 15 * 60
 const BEE_RETURN_MAX_SECONDS := 30 * 60
 const PLOT_EMPTY := "empty"
@@ -669,16 +677,54 @@ func start_rotation_minigame(kind: String, stage: int, with_help: bool) -> bool:
 	play_kind = kind
 	return true
 
-# Jedna roslinka: Kaktus i jedna losowa roslina, ktora nie daje wody (bez Pnaczy).
+# Jedna roslinka: Kaktus i jedna losowa roslina ZADAJACA OBRAZENIA (strzelajace
+# losowane 3 razy czesciej), bez Pnaczy. Rosliny sezonowe tylko w swoim miesiacu.
 func _random_single_plant_deck() -> Array:
-	var pool := []
-	for i in range(PlantData.TYPES.size()):
-		var role: String = PlantData.TYPES[i]["role"]
-		if role != "generator" and role != "vines":
-			pool.append(i)
-	var deck := [PlantData.cactus_index(), pool.pick_random()]
+	var pool := _damage_pool()
+	var deck := [PlantData.cactus_index(), _pick_deck_plant(pool)]
 	deck.sort()
 	return deck
+
+# Role strzelajace (waga 3 przy losowaniu talii) i funkcje pomocnicze losowych talii.
+const SHOOTING_ROLES := ["shooter", "volley", "aimed", "slow_shot", "tri_shot", "lob", "splash", "poison"]
+const DAMAGE_ROLES := ["melee", "bomb", "burn", "thorns"]
+const SHOOTER_DECK_WEIGHT := 3
+
+# Czy roslina zadaje obrazenia (strzela, bije, wybucha, pali; wichura tylko z gust_dmg > 0).
+func plant_deals_damage(idx: int) -> bool:
+	var pt: Dictionary = PlantData.TYPES[idx]
+	var role: String = pt["role"]
+	if role == "gust":
+		return pt.get("gust_dmg", 0) > 0
+	return SHOOTING_ROLES.has(role) or DAMAGE_ROLES.has(role)
+
+# Czy roslina moze trafic do losowej talii teraz (sezonowe tylko w swoim miesiacu).
+func _deck_candidate(idx: int) -> bool:
+	var pt: Dictionary = PlantData.TYPES[idx]
+	if pt["role"] == "vines" or pt["role"] == "generator":
+		return false
+	if pt.has("season_month") and int(pt["season_month"]) != int(Time.get_datetime_dict_from_unix_time(_now())["month"]):
+		return false
+	return true
+
+func _damage_pool() -> Array:
+	var pool := []
+	for i in range(PlantData.TYPES.size()):
+		if _deck_candidate(i) and plant_deals_damage(i):
+			pool.append(i)
+	return pool
+
+# Losuje roslinke z listy; strzelajace maja wage SHOOTER_DECK_WEIGHT, reszta 1.
+func _pick_deck_plant(pool: Array) -> int:
+	var total := 0
+	for idx in pool:
+		total += SHOOTER_DECK_WEIGHT if SHOOTING_ROLES.has(PlantData.TYPES[idx]["role"]) else 1
+	var roll: int = randi() % maxi(1, total)
+	for idx in pool:
+		roll -= SHOOTER_DECK_WEIGHT if SHOOTING_ROLES.has(PlantData.TYPES[idx]["role"]) else 1
+		if roll < 0:
+			return idx
+	return pool[0]
 
 # Nagroda za wygrany etap rotacji (takze Budowanie sciezki i Labirynt). Zwraca
 # {"saplings", "rubies", "moves", "coins"}.
@@ -980,20 +1026,23 @@ func completed_level_count() -> int:
 			count = i + 1
 	return count
 
-# Narzucona talia: zawsze zrodlo wody (na trudniejszych etapach takze
-# Megakaktus) i 2 losowe rosliny, bez Pnaczy, ktore nie zawsze maja na czym rosnac.
+# Narzucona talia: zawsze zrodlo wody (na trudniejszych etapach takze Megakaktus),
+# co najmniej jedna roslina zadajaca obrazenia (strzelajace losowane czesciej) i
+# jedna dowolna dodatkowa (moze nie bic). Bez Pnaczy, ktore nie zawsze maja na
+# czym rosnac; sezonowe tylko w swoim miesiacu.
 func _random_forced_deck(stage: int) -> Array:
 	var water_plants := []
-	var others := []
 	for i in range(PlantData.TYPES.size()):
-		var role: String = PlantData.TYPES[i]["role"]
-		if role == "generator":
+		if PlantData.TYPES[i]["role"] == "generator":
 			if PlantData.TYPES[i]["cost"] <= 25 or stage >= 3:
 				water_plants.append(i)
-		elif role != "vines":
-			others.append(i)
-	others.shuffle()
-	var deck := [water_plants.pick_random(), others[0], others[1]]
+	var damage_pool := _damage_pool()
+	var fighter := _pick_deck_plant(damage_pool)
+	var extras := []
+	for i in range(PlantData.TYPES.size()):
+		if i != fighter and _deck_candidate(i):
+			extras.append(i)
+	var deck := [water_plants.pick_random(), fighter, _pick_deck_plant(extras)]
 	deck.sort()
 	return deck
 
@@ -1090,6 +1139,23 @@ func use_swap_credit() -> bool:
 	if event_swap_credits <= 0:
 		return false
 	event_swap_credits -= 1
+	save_progress()
+	return true
+
+func buy_coins_pack(i: int) -> bool:
+	if i < 0 or i >= COIN_PACKS.size() or rubies < COIN_PACKS[i]["rubies"]:
+		return false
+	rubies -= COIN_PACKS[i]["rubies"]
+	plant_coins += COIN_PACKS[i]["coins"]
+	save_progress()
+	return true
+
+# Pszczolka przylatuje od razu, gdy gracz zaplaci rubinami (nie, gdy juz jest).
+func summon_bee() -> bool:
+	if is_bee_here() or rubies < BEE_SUMMON_RUBIES:
+		return false
+	rubies -= BEE_SUMMON_RUBIES
+	next_bee_time = _now()
 	save_progress()
 	return true
 
