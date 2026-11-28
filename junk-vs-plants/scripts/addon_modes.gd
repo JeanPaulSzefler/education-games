@@ -51,6 +51,33 @@ const SWARM_EARLY_LIFE := 10.0
 const SWARM_BONUS_TIME := 15.0
 const SORT_MATCH := 2.0
 const SORT_MISMATCH := 0.5
+# Wydarzenia z 1.3.0
+const VANISH_LIFE := 4.0
+const VANISH_LIFE_HELP := 8.0
+const VANISH_VALUE := 30
+const PILE_RESIDUE_HP := 90
+const PILE_SLOW := 0.7
+const PILES_TO_SLOW := 3
+const PILE_VINES_RECHARGE := 0.5
+const PILE_FREE_VINES := 2
+const MIRROR_COST_MULT := 1.5
+const MIRROR_FREE_PLANTS := 3
+const SNAIL_HP := 60.0
+const SNAIL_SPEED := 12.0
+const SNAIL_BITE_DMG := 12
+const SNAIL_BITE_INTERVAL := 1.0
+const SNAIL_START_OFFSET := -40.0
+const POST_FIRST := 8.0
+const POST_EVERY := 30.0
+const POST_EVERY_HELP := 20.0
+const POST_WATER := 50
+const SHADE_WIDTH := 3
+const SHADE_SPEED := 0.4
+const SHADE_FACTOR := 0.5
+const SHADE_STOP_TIME := 20.0
+const RELAY_LEVELS := 3
+const RELAY_WATER := 100
+const RELAY_EXTRA_BREAK := 5.0
 
 var m
 var rules: Dictionary
@@ -118,6 +145,22 @@ var swarm_choice: Control
 var bonus_left := {}
 # Sortowanie: indeks rosliny -> kolor pojemnika
 var plant_bins := {}
+# Kupka za kupka: ile kupek w kazdym rzedzie, darmowe uzycia Pnaczy z pomocy
+var pile_counts: Array = [0, 0, 0, 0, 0]
+var free_vines_left := 0
+# Lustrzany ogrod: ile zwyklych cen zostalo z pomocy i flaga rekurencji
+var mirror_free_left := 0
+var mirroring := false
+# Ogrodowa poczta: klucz pola -> {"node", "kind"}, czas do nastepnej paczki
+var parcels := {}
+var post_timer := POST_FIRST
+var pigeon_busy := false
+# Cien drzew: polozenie lewej krawedzi (w kolumnach), pozostaly czas zatrzymania
+var shade_node: Control
+var shade_pos := 0.0
+var shade_stop_left := 0.0
+# Sztafeta: numer biezacego poziomu (1-3) i czy jest wyswietlany
+var relay_level := 1
 
 func _init(main_scene, event_rules: Dictionary, help_type: String) -> void:
 	m = main_scene
@@ -125,9 +168,22 @@ func _init(main_scene, event_rules: Dictionary, help_type: String) -> void:
 	stage = GameState.event_stage
 	help = help_type
 
+# Tryby z dawnych dodatkow: plansza bez kosiarek.
+const NO_MOWER_KEYS := ["seasons", "conveyor_rows", "storm", "river_row", "tree", "treasures", "puzzle",
+	"single_plant", "transplant", "animals", "seeds", "invisible", "giant", "swarm", "sorting"]
+# Nowe tryby wydarzen (1.3.0): kosiarki zostaja.
+const MOWER_KEYS := ["vanishing_drops", "pile_after_pile", "mirror", "two_sides", "post", "shade", "relay"]
+
+# Czy zasady etapu wymagaja obiektu AddonModes.
 static func is_needed(event_rules: Dictionary) -> bool:
-	for key in ["seasons", "conveyor_rows", "storm", "river_row", "tree", "treasures", "puzzle",
-			"single_plant", "transplant", "animals", "seeds", "invisible", "giant", "swarm", "sorting"]:
+	for key in NO_MOWER_KEYS + MOWER_KEYS:
+		if event_rules.has(key):
+			return true
+	return false
+
+# Czy plansza tego trybu nie ma kosiarek (dawne tryby dodatkow).
+static func hides_mowers(event_rules: Dictionary) -> bool:
+	for key in NO_MOWER_KEYS:
 		if event_rules.has(key):
 			return true
 	return false
@@ -230,6 +286,18 @@ func setup() -> void:
 		swarm_timer = 0.5 if help == "early_bee" else randf_range(interval[0], interval[1])
 	if rules.has("sorting"):
 		_setup_sorting()
+	if rules.has("pile_after_pile") and help == "free_vines":
+		free_vines_left = PILE_FREE_VINES
+	if rules.has("mirror") and help == "mirror_free":
+		mirror_free_left = MIRROR_FREE_PLANTS
+	if rules.has("post"):
+		post_timer = POST_FIRST
+	if rules.has("shade"):
+		_setup_shade()
+	if rules.has("two_sides"):
+		_say(Lang.t("am_snails_hint"))
+	if rules.has("mirror"):
+		_say(Lang.t("am_mirror_hint"))
 	if rules.has("transplant"):
 		move_frame = Panel.new()
 		move_frame.size = Vector2(m.CELL, m.CELL)
@@ -269,6 +337,12 @@ func update(delta: float) -> void:
 		_update_swarm(delta)
 	if rules.has("transplant"):
 		move_cooldown = max(0.0, move_cooldown - delta)
+	if rules.has("pile_after_pile"):
+		_count_piles()
+	if rules.has("post"):
+		_update_post(delta)
+	if rules.has("shade"):
+		_update_shade(delta)
 	for key in bonus_left.keys():
 		bonus_left[key] -= delta
 		if bonus_left[key] <= 0.0:
@@ -287,6 +361,8 @@ func _update_status() -> void:
 		parts.append(Lang.f("am_seeds", [seeds, SEEDS_PER_PLANT]))
 	if rules.has("transplant"):
 		parts.append(Lang.t("am_move_ready") if move_cooldown <= 0.0 else Lang.f("am_move_in", [ceili(move_cooldown)]))
+	if rules.has("relay"):
+		parts.append(Lang.f("am_relay_level", [relay_level, RELAY_LEVELS]))
 	for key in bonus_left.keys():
 		parts.append(Lang.f("am_bonus_left", [Lang.t("am_bonus_" + key), ceili(bonus_left[key])]))
 	status_label.text = "   ".join(parts)
@@ -305,8 +381,12 @@ func enemy_speed(e: Dictionary) -> float:
 		mult *= 0.5
 	return mult
 
-func projectile_speed() -> float:
-	return WINTER_SLOW if season == 3 and _season_on() else 1.0
+# row: rzad pocisku (Kupka za kupka spowalnia pociski w rzedach z 3 kupkami).
+func projectile_speed(row := -1) -> float:
+	var mult := WINTER_SLOW if season == 3 and _season_on() else 1.0
+	if row >= 0 and row < pile_counts.size() and pile_counts[row] >= PILES_TO_SLOW:
+		mult *= PILE_SLOW
+	return mult
 
 # Szybkosc dawania kropel przez konkretna rosline.
 func water_speed(plant: Dictionary) -> float:
@@ -317,13 +397,21 @@ func water_speed(plant: Dictionary) -> float:
 		mult *= RIVER_CACTUS
 	if bonus_left.has("water"):
 		mult *= 2.0
+	if _in_shade(plant):
+		mult *= SHADE_FACTOR
 	return mult
+
+# Tempo strzelania rosliny (Cien drzew: w cieniu 2 razy wolniej).
+func attack_speed(plant: Dictionary) -> float:
+	return SHADE_FACTOR if _in_shade(plant) else 1.0
 
 func recharge_speed() -> float:
 	return recharge_bonus * (2.0 if bonus_left.has("recharge") else 1.0)
 
 # Czas odnawiania rosliny (Jedna roslinka: jednorazowe odnawiaja sie 2 razy szybciej).
 func recharge_time(type_idx: int, recharge: float) -> float:
+	if rules.has("pile_after_pile") and PlantData.TYPES[type_idx]["role"] == "vines":
+		return recharge * PILE_VINES_RECHARGE
 	if rules.has("single_plant") and m.ONE_SHOT_ROLES.has(PlantData.TYPES[type_idx]["role"]):
 		return recharge * 0.5
 	return recharge
@@ -374,6 +462,8 @@ func can_place(_type_idx: int, col: int, row: int) -> String:
 	return ""
 
 func on_plant_placed(plant: Dictionary) -> void:
+	if rules.has("mirror") and not mirroring:
+		_place_mirror(plant)
 	if rules.has("treasures"):
 		_reveal_treasure(plant["col"], plant["row"])
 	if rules.has("sorting"):
@@ -394,11 +484,18 @@ func on_enemy_spawned(e: Dictionary) -> void:
 		_frog_eats(e)
 
 func on_enemy_killed(e: Dictionary) -> void:
+	if rules.has("pile_after_pile") and not e.has("away"):
+		_leave_pile(e)
 	if rules.has("seeds") and not e["is_boss"] and randf() < SEED_CHANCE:
 		_spawn_seed(e["node"].position)
 
 # Ruch wroga przejety przez tryb (Drzewko). true = main.gd nie rusza go dalej.
 func move_enemy(e: Dictionary, delta: float) -> bool:
+	if e.get("snail", false):
+		_move_snail(e, delta)
+		return true
+	if rules.has("post"):
+		_steal_parcel(e)
 	if rules.has("treasures"):
 		_steal_treasure(e)
 	if rules.has("animals"):
@@ -1204,3 +1301,371 @@ func _nearest_free_col(col: int, row: int) -> int:
 				if m.grid_occupancy[c][row] == null and not m.blocked_cells.has(key) and not m.junk_piles.has(key):
 					return c
 	return col
+
+# ============================================================
+# Wydarzenia 1.3.0 (7.1 i 7.2): Znikajace krople, Kupka za kupka, Lustrzany ogrod,
+# Atak z dwoch stron, Ogrodowa poczta, Cien drzew, Sztafeta.
+# ============================================================
+
+# --- Znikajace krople: kropla z Kaktusa warta 30, ale znika po 4 s (8 s z pomoca).
+# Odliczanie robi main._update_water_drops (klucz "life" w kropli). ---
+func on_cactus_drop(drop: Dictionary) -> void:
+	if not rules.has("vanishing_drops"):
+		return
+	drop["value"] = VANISH_VALUE
+	drop["life"] = VANISH_LIFE_HELP if help == "long_drops" else VANISH_LIFE
+
+# --- Kupka za kupka: pokonany wrog zostawia kupke na swoim polu. Kupka-pozostalosc
+# ma klucz "residue" (main nie wypuszcza z niej wrogow), blokuje sadzenie i pochlania
+# pociski; Pnacza zawsze sa w talii (main._ready) i odnawiaja sie 2 razy szybciej. ---
+func _count_piles() -> void:
+	for r in range(pile_counts.size()):
+		pile_counts[r] = 0
+	for pile in m.junk_piles.values():
+		pile_counts[pile["row"]] += 1
+
+func _leave_pile(e: Dictionary) -> void:
+	var col := clampi(int((e["x"] + m.CELL * 0.4 - m.GRID_LEFT) / m.CELL), 0, m.SAFE_COL - 1)
+	var row: int = e["row"]
+	var key: String = m._cell_key(col, row)
+	if m.grid_occupancy[col][row] != null or m.blocked_cells.has(key) or m.junk_piles.has(key):
+		return
+	var pile: Dictionary = m._create_pile(col, row, PILE_RESIDUE_HP)
+	pile["residue"] = true
+
+# Darmowe Pnacza z pomocy: bez czekania na odnowienie, pierwsze PILE_FREE_VINES uzycia.
+func skip_cooldown(type_idx: int) -> bool:
+	return rules.has("pile_after_pile") and PlantData.TYPES[type_idx]["role"] == "vines" and free_vines_left > 0
+
+# Wywolywane przez main po udanym posadzeniu przez gracza.
+func after_player_plant(type_idx: int) -> void:
+	if PlantData.TYPES[type_idx]["role"] == "vines":
+		if free_vines_left > 0:
+			free_vines_left -= 1
+	elif mirror_free_left > 0:
+		mirror_free_left -= 1
+
+# --- Lustrzany ogrod: roslina w rzedzie r pojawia sie tez w rzedzie 4-r (rzad srodkowy
+# bez lustra) za 1,5x kropli; gdy pole lustrzane zajete - jedna roslina za zwykla cene. ---
+func _mirror_row(row: int) -> int:
+	var other: int = m.ROWS - 1 - row
+	return other if other != row else -1
+
+func _mirror_target_ok(type_idx: int, col: int, row: int) -> bool:
+	var mrow := _mirror_row(row)
+	if mrow < 0 or PlantData.TYPES[type_idx]["role"] == "vines":
+		return false
+	var key: String = m._cell_key(col, mrow)
+	if m.grid_occupancy[col][mrow] != null or m.blocked_cells.has(key) or m.junk_piles.has(key):
+		return false
+	return can_place(type_idx, col, mrow) == ""
+
+# Cena rosliny po zasadach trybu (main._place_plant).
+func adjust_cost(type_idx: int, col: int, row: int, cost: int) -> int:
+	if mirroring or not rules.has("mirror") or not _mirror_target_ok(type_idx, col, row):
+		return cost
+	if mirror_free_left > 0:
+		return cost
+	return int(ceil(cost * MIRROR_COST_MULT))
+
+func _place_mirror(plant: Dictionary) -> void:
+	var mrow := _mirror_row(plant["row"])
+	if mrow < 0 or not _mirror_target_ok(plant["type_idx"], plant["col"], plant["row"]):
+		return
+	mirroring = true
+	var saved_water: int = m.water
+	m.water = 99999
+	m._place_plant(plant["type_idx"], plant["col"], mrow, plant["power"])
+	m.water = saved_water
+	mirroring = false
+
+# --- Atak z dwoch stron: slimaki wpelzaja z lewej (od domu) i jedza rosliny od tylu.
+# Sa zwyklymi wpisami m.enemies z kluczem "snail" - ruch i gryzienie robi _move_snail
+# (move_enemy zwraca true), wiec dzialaja na nie pociski rosliny stojacej NA LEWO od
+# slimaka, Brokul, Roza, jednorazowe i wybuchy. Aronia strzela tez do tylu. ---
+func spawn_snail(row: int) -> void:
+	var size: float = m.CELL - 16
+	var node: Control = UiIcons.snail(size, true)
+	var x: float = m.GRID_LEFT + SNAIL_START_OFFSET
+	node.position = Vector2(x, m.GRID_TOP + row * m.CELL + 8)
+	m.add_child(node)
+	node.modulate.a = 0.0
+	node.create_tween().tween_property(node, "modulate:a", 1.0, 0.5)
+	var bar: Dictionary = m._add_health_bar(node, int(size))
+	var hp := int(SNAIL_HP * m._enemy_hp_multiplier())
+	m.enemies.append({
+		"id": m._new_entity_id(), "snail": true,
+		"node": node, "hp": hp, "max_hp": hp, "row": row, "x": x, "type_idx": 0,
+		"speed": SNAIL_SPEED * m._enemy_speed_multiplier(), "bite_dmg": SNAIL_BITE_DMG, "bite_interval": SNAIL_BITE_INTERVAL,
+		"bite_timer": 0.0, "bar": bar, "hurt_timer": m.HEALTH_BAR_HIDE_DELAY + 1.0,
+		"slow_timer": 0.0, "slow_factor": 1.0, "burn_timer": 0.0, "burn_dps": 0.0, "flames": null, "is_boss": false,
+		"water_thief": false, "steal_target": null,
+		"base_y": node.position.y, "phase": randf_range(0.0, TAU), "anim_t": 0.0,
+	})
+
+func mower_hits_snails() -> bool:
+	return help == "snail_mowers"
+
+func _move_snail(e: Dictionary, delta: float) -> void:
+	var node: Control = e["node"]
+	var slow := 1.0
+	if e["slow_timer"] > 0.0:
+		slow = e["slow_factor"]
+		e["slow_timer"] -= delta
+		if e["slow_timer"] <= 0.0:
+			node.modulate = m._enemy_base_modulate(e)
+	# Slimak, ktory przeszedl cala plansze, znika (liczy sie jako pokonany).
+	if e["x"] >= m.GRID_LEFT + m.COLS * m.CELL:
+		e["hp"] = 0
+		return
+	var front: float = e["x"] + node.size.x * 0.85
+	var col := clampi(int((front - m.GRID_LEFT) / m.CELL), 0, m.COLS - 1)
+	var plant = m.grid_occupancy[col][e["row"]]
+	if plant != null and front >= plant["base_pos"].x:
+		_snail_contact(e, plant, delta, slow)
+		return
+	e["bite_timer"] = 0.0
+	if slow > 0.0:
+		e["x"] += e["speed"] * slow * delta
+		node.position.x = e["x"]
+		e["anim_t"] += delta
+		node.position.y = e["base_y"] + sin(e["anim_t"] * 6.0 + e["phase"]) * 2.0
+
+# Slimak dotarl do rosliny: jednorazowe dzialaja jak na zwyklego wroga, reszte gryzie.
+func _snail_contact(e: Dictionary, plant: Dictionary, delta: float, slow: float) -> void:
+	var pt: Dictionary = PlantData.TYPES[plant["type_idx"]]
+	match pt["role"]:
+		"freeze":
+			if not plant["used"]:
+				plant["used"] = true
+				m._trigger_freeze(plant, pt, e)
+			return
+		"burn":
+			if not plant["used"]:
+				plant["used"] = true
+				m._trigger_burn(plant, pt, e)
+			return
+		"bomb":
+			# Wybuch usuwa wrogow z listy, po ktorej iteruje petla ruchu - wiec odroczony.
+			if not plant["used"]:
+				plant["used"] = true
+				m.call_deferred("_trigger_bomb", plant, pt)
+			return
+	e["bite_timer"] -= delta * slow
+	if e["bite_timer"] > 0.0:
+		return
+	e["bite_timer"] = e["bite_interval"]
+	var toughness: float = m._plant_boost(plant) if pt["role"] == "wall" else 1.0
+	plant["hp"] -= e["bite_dmg"] / toughness
+	m._flash_health_bar(plant)
+	m._spawn_bite_crumbs(plant["node"].position + Vector2(m.CELL / 2.0, m.CELL / 2.0))
+	if plant["hp"] <= 0:
+		m._plant_beaten(plant)
+
+# Najblizszy slimak za plecami rosliny (na lewo od from_x, w zasiegu range_cells pol).
+func _snail_behind(row: int, from_x: float, range_cells: int) -> Dictionary:
+	var best := {}
+	var min_x: float = from_x - m.CELL * (range_cells + 1)
+	for e in m.enemies:
+		if e.get("snail", false) and e["row"] == row and e["x"] <= from_x and e["x"] >= min_x:
+			if best.is_empty() or e["x"] > best["x"]:
+				best = e
+	return best
+
+func has_snail_behind(row: int, from_x: float, range_cells: int) -> bool:
+	return rules.has("two_sides") and not _snail_behind(row, from_x, range_cells).is_empty()
+
+# Salwa Aronii do tylu: caly ladunek (obrazenia x liczba pociskow) trafia najblizszego slimaka.
+func volley_back(row: int, from_x: float, range_cells: int, total_dmg: float, src: int) -> void:
+	if not rules.has("two_sides"):
+		return
+	var target := _snail_behind(row, from_x, range_cells)
+	if target.is_empty():
+		return
+	target["hp"] -= total_dmg * m._damage_mult(src, target)
+	m._flash_health_bar(target)
+	var color: Color = m._projectile_color(src)
+	for i in range(3):
+		var pellet: Control = m._make_projectile_node(color, 14)
+		pellet.position = Vector2(from_x, m.GRID_TOP + row * m.CELL + 14 + i * 18)
+		m.add_child(pellet)
+		var tw := pellet.create_tween()
+		tw.tween_property(pellet, "position:x", float(target["x"]), 0.25)
+		tw.tween_callback(pellet.queue_free)
+
+# --- Start fali: Atak z dwoch stron dopisuje slimaki do kolejki, Sztafeta odlicza poziomy ---
+func on_wave_launch(idx: int, queue: Array) -> void:
+	if rules.has("two_sides"):
+		var count := 1 + int(idx / 2.0)
+		for k in range(count):
+			queue.insert(randi_range(0, queue.size()), {"snail": true, "row": randi_range(0, m.ROWS - 1)})
+	if rules.has("relay"):
+		var level := 1
+		for start in _relay_starts():
+			if idx >= start:
+				level += 1
+		if idx == 0 or level != relay_level:
+			relay_level = level
+			_say(Lang.f("am_relay_level_start", [level, RELAY_LEVELS]))
+			if level > 1 and help == "relay_water":
+				m.water += RELAY_WATER
+				m._update_hud()
+
+# --- Sztafeta: fale etapu dzielimy na 3 poziomy; pierwsza fala poziomu 2 i 3 czeka na
+# wyczyszczenie planszy (bez nakladania) i ma dluzsza przerwe na sadzenie. Rosliny,
+# krople i kosiarki zostaja miedzy poziomami, bo to jedna plansza. ---
+func _relay_starts() -> Array:
+	var n: int = m.waves.size()
+	if n < RELAY_LEVELS:
+		return []
+	return [int(n / 3.0), int(n * 2 / 3.0)]
+
+func allows_overlap(wave_idx: int) -> bool:
+	return not (rules.has("relay") and _relay_starts().has(wave_idx))
+
+func extra_break(wave_idx: int) -> float:
+	return RELAY_EXTRA_BREAK if rules.has("relay") and _relay_starts().has(wave_idx) else 0.0
+
+# --- Ogrodowa poczta: co 30 s (20 s z pomoca) golab zrzuca paczke na losowe pole 0-8.
+# Tap = nagroda; szkodnik, ktory dojdzie do paczki, kradnie ja (main.carry_loot). ---
+func _update_post(delta: float) -> void:
+	post_timer -= delta
+	if post_timer <= 0.0 and not pigeon_busy:
+		post_timer = POST_EVERY_HELP if help == "fast_pigeon" else POST_EVERY
+		_send_pigeon()
+	_offer_free_plant()
+
+func _send_pigeon() -> void:
+	var cells := _free_cells(0, m.SAFE_COL - 1).filter(func(c: Vector2i): return not parcels.has(m._cell_key(c.x, c.y)))
+	if cells.is_empty():
+		return
+	var cell: Vector2i = cells.pick_random()
+	pigeon_busy = true
+	var pigeon: Control = UiIcons.pigeon(60)
+	pigeon.z_index = 3
+	var target_x: float = m.GRID_LEFT + cell.x * m.CELL + m.CELL / 2.0 - 30.0
+	pigeon.position = Vector2(m.GRID_LEFT + m.COLS * m.CELL + 20, m.GRID_TOP + cell.y * m.CELL - 50.0)
+	m.add_child(pigeon)
+	var tw := pigeon.create_tween()
+	tw.tween_property(pigeon, "position:x", target_x, 1.0)
+	tw.tween_callback(_drop_parcel.bind(cell, _roll_parcel_kind()))
+	tw.tween_property(pigeon, "position:x", float(m.GRID_LEFT) - 120.0, 1.2)
+	tw.tween_callback(_pigeon_done.bind(pigeon))
+
+func _pigeon_done(pigeon: Control) -> void:
+	pigeon.queue_free()
+	pigeon_busy = false
+
+func _roll_parcel_kind() -> String:
+	var roll := randf()
+	if roll < 0.4:
+		return "water"
+	if roll < 0.7:
+		return "fertilizer"
+	return "plant" if not _parcel_plant_pool().is_empty() else "water"
+
+func _parcel_plant_pool() -> Array:
+	return GameState.current_loadout.filter(func(idx): return PlantData.TYPES[idx]["role"] != "vines")
+
+func _drop_parcel(cell: Vector2i, kind: String) -> void:
+	var key: String = m._cell_key(cell.x, cell.y)
+	if parcels.has(key) or m.game_over:
+		return
+	var hit := Control.new()
+	hit.size = Vector2(m.CELL, m.CELL)
+	hit.position = _cell_pos(cell.x, cell.y)
+	hit.mouse_filter = Control.MOUSE_FILTER_STOP
+	m.add_child(hit)
+	var icon: Control = UiIcons.parcel(m.CELL - 28)
+	icon.position = Vector2(14, -60)
+	hit.add_child(icon)
+	var tw := icon.create_tween()
+	tw.tween_property(icon, "position:y", 14.0, 0.4).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	hit.gui_input.connect(func(event: InputEvent):
+		if m._is_tap_press(event):
+			_collect_parcel(key))
+	parcels[key] = {"node": hit, "kind": kind}
+	_say(Lang.t("am_post_dropped"))
+
+func _collect_parcel(key: String) -> void:
+	if not parcels.has(key):
+		return
+	var parcel: Dictionary = parcels[key]
+	parcels.erase(key)
+	parcel["node"].queue_free()
+	_grant_parcel(parcel["kind"])
+
+# Nagroda z paczki (odebranej tapem albo odzyskanej od zlodzieja).
+func _grant_parcel(kind: String) -> void:
+	if kind == "fertilizer" and m.fertilizer >= m._fertilizer_limit():
+		kind = "water"
+	if kind == "plant" and _parcel_plant_pool().is_empty():
+		kind = "water"
+	match kind:
+		"water":
+			m.water += POST_WATER
+		"fertilizer":
+			m.fertilizer += 1
+		"plant":
+			free_plants_waiting.append(_parcel_plant_pool().pick_random())
+			_offer_free_plant()
+	_say(Lang.t("am_post_" + kind))
+	m._update_hud()
+
+# Szkodnik, ktory dojdzie do paczki, podnosi ja (1.7): zabity w drodze oddaje nagrode
+# graczowi, wyniesiony poza plansze - paczka przepada.
+func _steal_parcel(e: Dictionary) -> void:
+	if e.has("carrying") or e.has("away") or parcels.is_empty():
+		return
+	var col := clampi(int((e["x"] - m.GRID_LEFT) / m.CELL), 0, m.SAFE_COL - 1)
+	var key: String = m._cell_key(col, e["row"])
+	if not parcels.has(key) or e["x"] >= m.GRID_LEFT + (col + 0.5) * m.CELL:
+		return
+	var parcel: Dictionary = parcels[key]
+	var kind: String = parcel["kind"]
+	var icon: Control = UiIcons.parcel(36)
+	if m.carry_loot(e, icon, func(_who): _grant_parcel(kind), func(_who): _say(Lang.t("am_post_lost"))):
+		parcels.erase(key)
+		parcel["node"].queue_free()
+		_say(Lang.t("am_post_carried"))
+	else:
+		icon.free()
+
+# --- Cien drzew: pas o szerokosci 3 kolumn wedruje powoli tam i z powrotem po kolumnach
+# 0-8; rosliny w cieniu strzelaja i daja krople 2x wolniej. Pomoc zatrzymuje cien na 20 s. ---
+var shade_t := 0.0
+
+func _setup_shade() -> void:
+	var area := Vector2(SHADE_WIDTH * m.CELL, m.ROWS * m.CELL)
+	var tex: TextureRect = UiIcons.file_icon("shade", area.x)
+	if tex != null:
+		tex.size = area
+		tex.stretch_mode = TextureRect.STRETCH_SCALE
+		shade_node = tex
+		m.add_child(tex)
+	else:
+		shade_node = _rect(Vector2.ZERO, area, Color(0.02, 0.07, 0.1, 0.38))
+	shade_node.z_index = 1
+	shade_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shade_node.position = _cell_pos(0, 0)
+	if help == "stop_shade":
+		var stop := _top_button(Lang.t("am_shade_stop"), m.GRID_LEFT + 150)
+		stop.pressed.connect(func():
+			shade_stop_left = SHADE_STOP_TIME
+			stop.queue_free())
+
+func _update_shade(delta: float) -> void:
+	if shade_stop_left > 0.0:
+		shade_stop_left = max(0.0, shade_stop_left - delta)
+	else:
+		shade_t += delta
+	var span := float(m.SAFE_COL - SHADE_WIDTH)
+	var phase := fmod(shade_t * SHADE_SPEED, 2.0 * span)
+	shade_pos = phase if phase <= span else 2.0 * span - phase
+	shade_node.position.x = m.GRID_LEFT + shade_pos * m.CELL
+
+func _in_shade(plant: Dictionary) -> bool:
+	if not rules.has("shade"):
+		return false
+	var center: float = plant["col"] + 0.5
+	return center >= shade_pos and center < shade_pos + SHADE_WIDTH

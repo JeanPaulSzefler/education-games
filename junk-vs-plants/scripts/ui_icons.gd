@@ -733,3 +733,54 @@ static func padlock(size: float) -> Control:
 	_poly(c, size, [Vector2(0.16, 0.44), Vector2(0.84, 0.44), Vector2(0.84, 0.92), Vector2(0.16, 0.92)], Color(0.85, 0.65, 0.2))
 	_poly(c, size, [Vector2(0.44, 0.58), Vector2(0.56, 0.58), Vector2(0.56, 0.78), Vector2(0.44, 0.78)], Color(0.3, 0.22, 0.1))
 	return c
+
+# --- Wydarzenia 1.3.0: slimak (Atak z dwoch stron), golab i paczka (Ogrodowa poczta).
+# Opcjonalne pliki: ui/snail.png (patrzy w LEWO jak inni wrogowie), ui/pigeon.png
+# (leci w lewo), ui/parcel.png. Bez nich rysowane zastepstwa. ---
+# facing_right: slimak idzie w prawo (plik odbijany, rysunek lustrzany).
+static func snail(size: float, facing_right := false) -> Control:
+	var file := file_icon("snail", size)
+	if file != null:
+		file.flip_h = facing_right
+		return file
+	var c := _box(size)
+	var sx := -1.0 if facing_right else 1.0
+	var shell := Color(0.72, 0.5, 0.25)
+	var body := Color(0.78, 0.74, 0.5)
+	# punkty rysowane dla slimaka patrzacego w lewo; x lustrzane wokol 0.5, gdy w prawo
+	var fx := func(x: float) -> float: return 0.5 + (x - 0.5) * sx
+	_poly(c, size, [Vector2(fx.call(0.08), 0.78), Vector2(fx.call(0.14), 0.58), Vector2(fx.call(0.3), 0.56), Vector2(fx.call(0.95), 0.62), Vector2(fx.call(0.95), 0.86), Vector2(fx.call(0.08), 0.86)], body)
+	_line(c, size, [Vector2(fx.call(0.16), 0.58), Vector2(fx.call(0.1), 0.38)], body, max(2.0, size * 0.05))
+	_line(c, size, [Vector2(fx.call(0.26), 0.57), Vector2(fx.call(0.28), 0.36)], body, max(2.0, size * 0.05))
+	_circle(c, size, Vector2(fx.call(0.1), 0.36), 0.045, Color(0.1, 0.1, 0.1))
+	_circle(c, size, Vector2(fx.call(0.28), 0.34), 0.045, Color(0.1, 0.1, 0.1))
+	_circle(c, size, Vector2(fx.call(0.62), 0.5), 0.3, shell)
+	_circle(c, size, Vector2(fx.call(0.62), 0.5), 0.2, shell.lightened(0.18))
+	_circle(c, size, Vector2(fx.call(0.62), 0.5), 0.1, shell.darkened(0.2))
+	return c
+
+static func pigeon(size: float) -> Control:
+	var file := file_icon("pigeon", size)
+	if file != null:
+		return file
+	var c := _box(size)
+	var grey := Color(0.62, 0.64, 0.7)
+	_poly(c, size, [Vector2(0.95, 0.4), Vector2(0.7, 0.45), Vector2(0.9, 0.62)], grey.darkened(0.15))
+	_circle(c, size, Vector2(0.55, 0.55), 0.3, grey)
+	_circle(c, size, Vector2(0.28, 0.38), 0.17, grey.lightened(0.1))
+	_poly(c, size, [Vector2(0.12, 0.35), Vector2(0.0, 0.4), Vector2(0.12, 0.44)], Color(1.0, 0.7, 0.2))
+	_circle(c, size, Vector2(0.25, 0.34), 0.03, Color(0.1, 0.1, 0.1))
+	_poly(c, size, [Vector2(0.4, 0.5), Vector2(0.75, 0.3), Vector2(0.7, 0.62)], grey.darkened(0.25))
+	return c
+
+static func parcel(size: float) -> Control:
+	var file := file_icon("parcel", size)
+	if file != null:
+		return file
+	var c := _box(size)
+	var cardboard := Color(0.76, 0.56, 0.3)
+	_poly(c, size, [Vector2(0.1, 0.25), Vector2(0.9, 0.25), Vector2(0.9, 0.9), Vector2(0.1, 0.9)], cardboard)
+	_poly(c, size, [Vector2(0.1, 0.25), Vector2(0.9, 0.25), Vector2(0.9, 0.4), Vector2(0.1, 0.4)], cardboard.lightened(0.15))
+	_poly(c, size, [Vector2(0.44, 0.25), Vector2(0.56, 0.25), Vector2(0.56, 0.9), Vector2(0.44, 0.9)], Color(0.95, 0.85, 0.35))
+	_circle(c, size, Vector2(0.5, 0.2), 0.1, Color(0.85, 0.25, 0.3))
+	return c

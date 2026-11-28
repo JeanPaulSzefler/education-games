@@ -420,7 +420,7 @@ func _now() -> int:
 	return int(Time.get_unix_time_from_system())
 
 # --- Wydarzenie czasowe ---
-# Po uplywie tygodnia wydarzenie znika z postepami, a startuje nastepne. Gdy
+# Po uplywie EventData.DURATION_DAYS (5 dni) wydarzenie znika z postepami, a startuje nastepne. Gdy
 # nastepnego jeszcze nie ma, indeks na nie czeka - pojawi sie po dopisaniu do
 # EventData.ROTATION w aktualizacji gry.
 func refresh_event() -> void:
@@ -482,7 +482,7 @@ func try_test_code(code: String) -> bool:
 	save_profiles()
 	return false
 
-# Przechodzi na wybrane wydarzenie, ktore startuje z pelnym tygodniem. Postepy
+# Przechodzi na wybrane wydarzenie, ktore startuje z pelnym czasem (5 dni). Postepy
 # obecnego mozna zachowac na powrot do niego; bez zachowania przepadaja.
 func switch_event(event_idx: int, keep_progress: bool) -> void:
 	var current := current_event()
@@ -559,11 +559,16 @@ func start_event_game(stage: int, with_help := false) -> bool:
 	current_level_index = EventData.STAGES[stage]["level_idx"]
 	current_loadout = []
 	event_level = LevelData.event_level(event, stage, "event_" + event["id"])
-	if event.get("forced_deck", false):
+	if event.get("single_plant", false):
+		event_forced_plants = _random_single_plant_deck()
+	elif event.get("forced_deck", false):
 		event_forced_plants = _random_forced_deck(stage)
+	# Zagadka obronna ma gotowa talie, bez ekranu wyboru roslin.
+	if event.has("puzzle"):
+		current_loadout = AddonData.PUZZLES[stage]["deck"].duplicate()
 	return true
 
-# Zasady tego, co gracz teraz gra na planszy (wydarzenie tygodnia, dodatek albo
+# Zasady tego, co gracz teraz gra na planszy (wydarzenie, dodatek albo
 # gra edukacyjna); pusty slownik poza nimi.
 func playing_event() -> Dictionary:
 	if event_level.is_empty():
@@ -585,14 +590,15 @@ var rotation_view := AddonData.KIND_ADDON
 
 func _rotation(kind: String) -> Dictionary:
 	if not rotations.has(kind):
-		rotations[kind] = {"index": 0, "started": 0, "stages": [], "stars": {}, "replays": 0, "data": {}}
+		rotations[kind] = {"index": 0, "id": "", "started": 0, "stages": [], "stars": {}, "replays": 0, "data": {}}
 	return rotations[kind]
 
-# Po uplywie 5 dni przychodzi nastepny wpis, a po ostatnim rotacja wraca do poczatku.
+# Po uplywie czasu wpisu (AddonData.duration_days: dodatki 7 dni, gry edukacyjne 5)
+# przychodzi nastepny, a po ostatnim rotacja wraca do poczatku.
 func refresh_rotation(kind: String) -> void:
 	var rot := _rotation(kind)
 	var changed := false
-	var length := AddonData.DURATION_DAYS * 86400
+	var length := AddonData.duration_days(kind) * 86400
 	if rot["started"] > 0 and _now() - rot["started"] >= length:
 		var passed := int((_now() - rot["started"]) / length)
 		rot["index"] = (rot["index"] + passed) % AddonData.entries(kind).size()
@@ -601,6 +607,10 @@ func refresh_rotation(kind: String) -> void:
 		changed = true
 	if rot["started"] == 0:
 		rot["started"] = _now()
+		changed = true
+	var entry_id: String = AddonData.entries(kind)[int(rot["index"]) % AddonData.entries(kind).size()]["id"]
+	if rot.get("id", "") != entry_id:
+		rot["id"] = entry_id
 		changed = true
 	if changed:
 		save_progress()
@@ -616,7 +626,7 @@ func rotation_entry(kind: String) -> Dictionary:
 	return list[int(_rotation(kind)["index"]) % list.size()]
 
 func rotation_seconds_left(kind: String) -> int:
-	return max(0, AddonData.DURATION_DAYS * 86400 - (_now() - int(_rotation(kind)["started"])))
+	return max(0, AddonData.duration_days(kind) * 86400 - (_now() - int(_rotation(kind)["started"])))
 
 # Stan mini-gier i wydarzen meta biezacego wpisu (znika razem z nim).
 func rotation_data(kind: String) -> Dictionary:
@@ -631,10 +641,12 @@ func rotation_stars(kind: String, stage: int) -> int:
 func is_rotation_stage_open(kind: String, stage: int) -> bool:
 	return stage == 0 or rotation_stages(kind).has(stage - 1)
 
-# Kod testowy: od razu przechodzi na wybrany wpis rotacji, z pelnymi 5 dniami.
+# Kod testowy: od razu przechodzi na wybrany wpis rotacji, z pelnym czasem jego rodzaju
+# (AddonData.duration_days).
 func switch_rotation(kind: String, idx: int) -> void:
 	var rot := _rotation(kind)
 	rot["index"] = idx
+	rot["id"] = AddonData.entries(kind)[idx]["id"]
 	rot["started"] = _now()
 	_reset_rotation_progress(rot)
 	save_progress()
@@ -1833,6 +1845,7 @@ func _load_v3_fields(parsed: Dictionary) -> void:
 			if raw is Dictionary:
 				var rot := _rotation(kind)
 				rot["index"] = _loaded_int(raw, "index")
+				rot["id"] = str(raw.get("id", ""))
 				rot["started"] = _loaded_int(raw, "started")
 				rot["replays"] = _loaded_int(raw, "replays")
 				for stage in raw.get("stages", []):
@@ -1845,6 +1858,7 @@ func _load_v3_fields(parsed: Dictionary) -> void:
 				# czyta go przez int(), wiec wystarczy go przepisac.
 				if raw.get("data") is Dictionary:
 					rot["data"] = raw["data"]
+				_migrate_rotation_entry(kind, rot)
 	var loaded_album = parsed.get("album", {})
 	if loaded_album is Dictionary:
 		for key in loaded_album.keys():
@@ -1853,6 +1867,49 @@ func _load_v3_fields(parsed: Dictionary) -> void:
 		album_pages_paid.append(int(page))
 	for step in parsed.get("guide_seen", []):
 		guide_seen.append(str(step))
+
+# Migracja rotacji (6.0): tryby walki przeniesione z dodatkow do wydarzen znikly z
+# AddonData.ADDONS, wiec indeks z zapisu moglby wskazywac inny wpis. Zapis ma teraz
+# "id" wpisu; starszy (bez "id") odczytujemy ze starej kolejnosci OLD_ADDON_IDS.
+# Wpis, ktory nadal istnieje, zostaje (z postepem), tylko z nowym indeksem. Wpis, ktorego
+# juz nie ma (tryb walki), przechodzi na najblizszy nastepny z listy, ktory istnieje -
+# z wyzerowanym postepem, ale z zachowanym czasem startu.
+func _migrate_rotation_entry(kind: String, rot: Dictionary) -> void:
+	var list: Array = AddonData.entries(kind)
+	var saved_id: String = str(rot.get("id", ""))
+	var old_ids: Array = []
+	if saved_id == "" :
+		if kind == AddonData.KIND_ADDON:
+			old_ids = AddonData.OLD_ADDON_IDS
+			saved_id = old_ids[int(rot["index"]) % old_ids.size()]
+		else:
+			rot["id"] = list[int(rot["index"]) % list.size()]["id"]
+			return
+	var found := _entry_index(list, saved_id)
+	if found >= 0:
+		rot["index"] = found
+		rot["id"] = saved_id
+		return
+	# Wpisu juz nie ma: bierzemy nastepny istniejacy wg starej kolejnosci.
+	if old_ids.is_empty() and kind == AddonData.KIND_ADDON:
+		old_ids = AddonData.OLD_ADDON_IDS
+	var start := old_ids.find(saved_id)
+	var target := 0
+	if start >= 0:
+		for step in range(1, old_ids.size() + 1):
+			var candidate := _entry_index(list, old_ids[(start + step) % old_ids.size()])
+			if candidate >= 0:
+				target = candidate
+				break
+	rot["index"] = target
+	rot["id"] = list[target]["id"]
+	_reset_rotation_progress(rot)
+
+func _entry_index(list: Array, entry_id: String) -> int:
+	for i in range(list.size()):
+		if list[i]["id"] == entry_id:
+			return i
+	return -1
 
 # Pod jakimi kluczami talia ze starego zapisu trafia do obecnego. Tryb
 # nieskonczony przesuwa sie na koniec sciezki.

@@ -56,21 +56,13 @@ func _corn_everywhere(stage: int) -> Array:
 		water -= PlantData.TYPES[0]["cost"]
 	return plan
 
-func _addon_index() -> int:
-	for i in range(AddonData.ADDONS.size()):
-		if AddonData.ADDONS[i]["id"] == "puzzle":
-			return i
-	return 0
-
-# Uruchamia plansze Zagadki z podanymi roslinami; zwraca true przy wygranej.
+# Uruchamia plansze Zagadki (od 1.3.0 wydarzenie) z podanymi roslinami; zwraca
+# true przy wygranej.
 func _run(stage: int, plan: Array) -> bool:
-	var entry: Dictionary = AddonData.ADDONS[_addon_index()]
-	GameState.rotations["addon"] = {"index": _addon_index(), "started": 1, "stages": [], "stars": {}, "replays": 0, "data": {}}
-	GameState.event_help_active = false
-	GameState.event_stage = stage
-	GameState.play_kind = "addon"
-	GameState.current_level_index = EventData.STAGES[stage]["level_idx"]
-	GameState.event_level = LevelData.event_level(entry, stage, "addon_puzzle")
+	GameState.clear_event_game()
+	GameState.event_index = EventData.index_of("puzzle")
+	GameState.event_started = GameState._now()
+	GameState.start_event_game(stage, false)
 	GameState.current_loadout = AddonData.PUZZLES[stage]["deck"].duplicate()
 	var main: Node = load("res://scenes/Main.tscn").instantiate()
 	add_child(main)

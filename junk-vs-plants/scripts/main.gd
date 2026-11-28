@@ -385,6 +385,10 @@ func _ready() -> void:
 		# Powtorka etapu bez ponownego zakupu nie zachowuje kupionej czwartej rosliny.
 		if event_rules.get("forced_deck", false) and help_type == "":
 			GameState.current_loadout = GameState.event_forced_plants.duplicate()
+		# Kupka za kupka: Pnacza zawsze w talii, poza limitem miejsc.
+		if event_rules.get("pile_after_pile", false) and not GameState.current_loadout.has(_plant_index("vines")):
+			GameState.current_loadout.append(_plant_index("vines"))
+			quick_one_shots_cache = -1
 	if team:
 		water = TEAM_START_WATER
 	randomize()
@@ -1092,8 +1096,12 @@ func _try_place_plant(col: int, row: int) -> void:
 		free_plant_selected = false
 		free_plant_button.queue_free()
 		free_plant_button = null
+	elif modes != null and modes.skip_cooldown(selected_plant_type):
+		pass
 	else:
 		plant_cooldowns[selected_plant_type] = _recharge_time(selected_plant_type)
+	if modes != null:
+		modes.after_player_plant(selected_plant_type)
 	selected_plant_type = -1
 	_update_hud()
 
@@ -1156,6 +1164,8 @@ func _place_plant(type_idx: int, col: int, row: int, power := 0.0) -> String:
 	if grid_occupancy[col][row] != null:
 		return Lang.t("cell_taken")
 	var cost: int = 0 if belt or free_plant_selected else pt["cost"]
+	if modes != null and cost > 0:
+		cost = modes.adjust_cost(type_idx, col, row, cost)
 	if water < cost:
 		return Lang.t("too_little_water")
 	water -= cost
@@ -1350,6 +1360,8 @@ func _update_wave_spawning(delta: float) -> void:
 		if spawn_info.has("boss"):
 			_announce(Lang.f("boss_coming", [BossData.name_of(spawn_info["boss"])]))
 			_spawn_boss(spawn_info["boss"], spawn_info["row"], spawn_info.get("hp", 1.0))
+		elif spawn_info.has("snail"):
+			modes.spawn_snail(spawn_info["row"])
 		elif spawn_info.has("pile"):
 			# Kupka zniszczona, zanim wrog zdazyl wyjsc - nic nie wychodzi.
 			var pile: Dictionary = spawn_info["pile"]
@@ -1383,7 +1395,7 @@ func _wave_launch_due(delta: float) -> bool:
 	if not wave_in_progress:
 		between_waves_timer -= delta
 		return between_waves_timer <= 0.0
-	return _overlap_allowed() and wave_age >= WAVE_OVERLAP_TIME
+	return _overlap_allowed() and wave_age >= WAVE_OVERLAP_TIME and (modes == null or modes.allows_overlap(current_wave))
 
 # Nakladanie fal obowiazuje od 3. fali, poza Boss za bossem i Zagadka; wydarzenia
 # z wlasna zasada (np. Majowka) wylaczaja je kluczem "no_wave_overlap".
@@ -1416,6 +1428,8 @@ func _launch_wave() -> void:
 	_add_pile_enemies(queue)
 	if idx == 0 and queue.size() > MAX_FIRST_WAVE_ENEMIES and not event_rules.has("puzzle"):
 		queue.resize(MAX_FIRST_WAVE_ENEMIES)
+	if modes != null:
+		modes.on_wave_launch(idx, queue)
 	if wave_spawn_queue.is_empty():
 		time_to_next_spawn = 0.0
 	wave_spawn_queue.append_array(queue)
@@ -1473,7 +1487,7 @@ func _between_waves_time() -> float:
 	if event_rules.has("boss_rush"):
 		return BOSS_RUSH_BREAK
 	if not endless:
-		return BETWEEN_WAVES_TIME
+		return BETWEEN_WAVES_TIME + (modes.extra_break(current_wave) if modes != null else 0.0)
 	return max(ENDLESS_MIN_BETWEEN_WAVES, BETWEEN_WAVES_TIME - 0.25 * _endless_difficulty())
 
 # Fale 1-2 sa male i tylko z Butelek/Puszek; potem fale rosna z numerem fali
@@ -1528,24 +1542,31 @@ func _spawn_junk_pile() -> void:
 	if free.is_empty():
 		return
 	var cell: Vector2i = free[randi() % free.size()]
+	_create_pile(cell.x, cell.y)
+	_announce(Lang.t("pile_appeared"))
+
+# Kupka na wskazanym polu (bez sprawdzania, czy jest wolne): wspolne dla losowych kupek
+# i kupek zostawianych przez pokonanych wrogow (Kupka za kupka).
+func _create_pile(col: int, row: int, hp: int = JUNK_PILE_HP) -> Dictionary:
 	var node := _make_sprite(JUNK_PILE_TEXTURE, CELL - 16)
-	node.position = Vector2(GRID_LEFT + cell.x * CELL + 8, GRID_TOP + cell.y * CELL + 8)
+	node.position = Vector2(GRID_LEFT + col * CELL + 8, GRID_TOP + row * CELL + 8)
 	node.scale = Vector2(0.2, 0.2)
 	add_child(node)
 	var tw := node.create_tween()
 	tw.tween_property(node, "scale", Vector2(1, 1), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var bar := _add_health_bar(node, CELL - 16)
-	junk_piles[_cell_key(cell.x, cell.y)] = {
-		"node": node, "hp": JUNK_PILE_HP, "max_hp": JUNK_PILE_HP,
-		"col": cell.x, "row": cell.y, "bar": bar, "hurt_timer": HEALTH_BAR_HIDE_DELAY + 1.0,
+	var pile := {
+		"node": node, "hp": hp, "max_hp": hp,
+		"col": col, "row": row, "bar": bar, "hurt_timer": HEALTH_BAR_HIDE_DELAY + 1.0,
 	}
-	_announce(Lang.t("pile_appeared"))
+	junk_piles[_cell_key(col, row)] = pile
+	return pile
 
 # Kazda kupka wypuszcza na fale jednego slabego wroga (Butelke albo Puszke),
 # wstawionego w losowe miejsce kolejki.
 func _add_pile_enemies(queue: Array) -> void:
 	for pile in junk_piles.values():
-		if pile.has("cage"):
+		if pile.has("cage") or pile.has("residue"):
 			continue
 		var entry := {"type": randi() % 2, "row": pile["row"], "pile": pile}
 		queue.insert(randi_range(0, queue.size()), entry)
@@ -1660,12 +1681,14 @@ func _update_plants(delta: float) -> void:
 
 		var pt = PLANT_TYPES[plant["type_idx"]]
 		var boost := _plant_boost(plant)
+		# Tempo strzelania zalezne od trybu (Cien drzew); nie wplywa na obrazenia.
+		var tempo: float = modes.attack_speed(plant) if modes != null else 1.0
 		var power: float = plant["power"]
 
 		match pt["role"]:
 			"shooter":
 				if plant["disable_timer"] <= 0.0:
-					plant["atk_timer"] -= delta * boost
+					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
 						var target := _find_enemy_in_row(plant["row"])
 						if not target.is_empty() or _pile_in_row_between(plant["row"], plant["base_pos"].x, INF) != null:
@@ -1685,11 +1708,12 @@ func _update_plants(delta: float) -> void:
 				# Aronia: krotki zasieg (range_cells pol przed nia), salwa kilku
 				# pociskow naraz - od gory do dolu pola.
 				if plant["disable_timer"] <= 0.0:
-					plant["atk_timer"] -= delta * boost
+					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
 						var from_x: float = plant["base_pos"].x
 						var max_x: float = from_x + CELL * (pt["range_cells"] + 1)
-						if not _find_enemy_in_row_between(plant["row"], from_x, max_x).is_empty() or _pile_in_row_between(plant["row"], from_x, max_x) != null:
+						var snail_behind: bool = modes != null and modes.has_snail_behind(plant["row"], from_x, pt["range_cells"])
+						if not _find_enemy_in_row_between(plant["row"], from_x, max_x).is_empty() or _pile_in_row_between(plant["row"], from_x, max_x) != null or snail_behind:
 							plant["atk_timer"] = pt["interval"]
 							var vrow: int = plant["row"]
 							var vdmg: float = pt["dmg"] * boost * power
@@ -1698,12 +1722,14 @@ func _update_plants(delta: float) -> void:
 							var vgiant_row: int = vrow + 1 if plant.get("giant", false) else -1
 							_animate_shooter_shot(plant, func():
 								_spawn_volley(vrow, from_x + CELL, vdmg, count, max_x, vsrc)
+								if modes != null:
+									modes.volley_back(vrow, from_x, pt["range_cells"], vdmg * count, vsrc)
 								if vgiant_row >= 0:
 									_spawn_volley(vgiant_row, from_x + CELL, vdmg, count, max_x, vsrc))
 			"aimed":
 				# Roza: celuje w szkodnika najblizszego domu, w dowolnym rzedzie.
 				if plant["disable_timer"] <= 0.0:
-					plant["atk_timer"] -= delta * boost
+					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
 						var aim_target := _find_enemy_closest_to_house()
 						if not aim_target.is_empty():
@@ -1733,6 +1759,8 @@ func _update_plants(delta: float) -> void:
 					var drops: int = pt.get("water_drops", 1) * (2 if plant.get("giant", false) else 1)
 					for i in range(drops):
 						_spawn_water_drop(plant["node"].position, pt["water_value"])
+						if modes != null:
+							modes.on_cactus_drop(water_drops.back())
 			"gust":
 				# Jednorazowa: wyzwala sie, gdy jakikolwiek szkodnik jest juz
 				# CALY widoczny w jej rzedzie (a nie tylko czubkiem nosa przy
@@ -1893,8 +1921,8 @@ func _damage_mult(src: int, e: Dictionary) -> float:
 
 func _update_projectiles(delta: float) -> void:
 	var to_remove := []
-	var speed := PROJECTILE_SPEED * (modes.projectile_speed() if modes != null else 1.0)
 	for proj in projectiles:
+		var speed := PROJECTILE_SPEED * (modes.projectile_speed(proj["row"]) if modes != null else 1.0)
 		proj["x"] += speed * delta
 		proj["node"].position.x = proj["x"]
 		for e in enemies:
@@ -2073,7 +2101,7 @@ func _update_enemies(delta: float) -> void:
 # potwierdzeniu kosiarka z tego rzedu dziala do konca tej gry: gdy smiec dojdzie
 # do domu, rusza, niszczy wszystko w rzedzie i znika. ---
 func _build_mowers() -> void:
-	if team or duel or (event_game and AddonModes.is_needed(event_rules)):
+	if team or duel or (event_game and AddonModes.hides_mowers(event_rules)):
 		return
 	for row in range(ROWS):
 		var btn := Button.new()
@@ -2167,6 +2195,8 @@ func _update_mowers(delta: float) -> void:
 		# Kazdy wrog i kazda kupka dostaja od kosiarki obrazenia tylko raz.
 		var hit: Dictionary = mower["hit"]
 		for e in enemies:
+			if e.get("snail", false) and not (modes != null and modes.mower_hits_snails()):
+				continue
 			if e["row"] == row and not e.has("away") and e["x"] <= node.position.x + MOWER_SIZE and not hit.has(e["id"]):
 				hit[e["id"]] = true
 				e["hp"] = e["hp"] - MOWER_DAMAGE if e["is_boss"] else 0
@@ -2738,6 +2768,14 @@ func _update_water_drops(delta: float) -> void:
 	for drop in water_drops.duplicate():
 		if drop["stolen_by"] != null:
 			continue
+		# Znikajace krople: po "life" sekundach znikaja, ostatnia sekunde migaja.
+		if drop.has("life"):
+			drop["life"] -= delta
+			if drop["life"] <= 0.0:
+				drop["node"].queue_free()
+				water_drops.erase(drop)
+				continue
+			drop["node"].modulate.a = 0.35 if drop["life"] < 1.0 and int(drop["life"] * 8.0) % 2 == 0 else 1.0
 		if drop.get("falling", false):
 			drop["node"].position.y += SKY_DROP_FALL_SPEED * delta
 			if drop["node"].position.y > GRID_TOP + ROWS * CELL:
@@ -3062,8 +3100,8 @@ func _setup_event() -> void:
 	_update_hud()
 
 func _plant_index(role: String) -> int:
-	for i in range(PLANT_TYPES.size()):
-		if PLANT_TYPES[i]["role"] == role:
+	for i in range(PlantData.TYPES.size()):
+		if PlantData.TYPES[i]["role"] == role:
 			return i
 	return 0
 

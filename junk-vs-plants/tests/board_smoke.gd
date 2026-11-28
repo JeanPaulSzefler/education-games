@@ -79,6 +79,22 @@ func _loot_api() -> void:
 	await get_tree().process_frame
 
 func _rotation_mode(kind: String, id: String, stage: int, seconds: float) -> void:
+	# Tryby walki z dodatkow sa od 1.3.0 wydarzeniami - uruchamiamy je jako wydarzenie.
+	if EventData.index_of(id) >= 0:
+		GameState.clear_event_game()
+		GameState.event_index = EventData.index_of(id)
+		GameState.event_started = GameState._now()
+		GameState.start_event_game(stage, false)
+		GameState.current_loadout = [0, 1, 4, 11]
+		var event_main: Node = await _new_main()
+		event_main.water = 2000
+		for r in range(5):
+			event_main._place_plant(0, 2, r)
+		await _run_for(event_main, seconds)
+		print("MODE %s: wave %d enemies %d game_over %s" % [id, event_main.current_wave, event_main.enemies.size(), event_main.game_over])
+		event_main.queue_free()
+		await get_tree().process_frame
+		return
 	var list: Array = AddonData.entries(kind)
 	var idx := 0
 	for i in range(list.size()):

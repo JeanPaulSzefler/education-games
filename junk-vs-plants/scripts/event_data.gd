@@ -19,8 +19,16 @@ extends RefCounted
 #   "sky_drops", "darkness", "fog", "no_losses", "time_race", "coin_hunt",
 #   "belt_preview", "forced_deck"  tryby opisane w main.gd i plant_select.gd
 #   "fertilizer_every"  co tyle sekund sam pojawia sie nawoz, bez limitu
-#   "shared_garden"     w tym tygodniu gracz moze wybrac sadzenie razem (ogrod)
-const DURATION_DAYS := 7
+#   "shared_garden"     w tym wydarzeniu gracz moze wybrac sadzenie razem (ogrod)
+#
+# Tryby walki przeniesione z dodatkow (ich klucze zasad czyta AddonModes, a wydarzenie
+# dziala dla nich tak samo jak dawniej dodatek): "seasons", "conveyor_rows", "storm",
+# "river_row", "tree", "treasures", "swarm", "puzzle", "single_plant", "seeds",
+# "transplant", "animals", "invisible", "giant" oraz nowe: "vanishing_drops",
+# "pile_after_pile", "mirror", "two_sides", "post", "shade", "relay".
+# Teksty wszystkich wydarzen: "event_<id>", "event_<id>_desc", "event_<id>_help"
+# (scripts/i18n/*.gd, nowe w v13_events.gd).
+const DURATION_DAYS := 5
 const REPLAY_SAPLINGS := 1
 # Poziom sciezki (trudnosc) i sadzonki za pierwsze przejscie kazdego etapu; etapy
 # 3 i 5 daja tez ruch do Roslinnych trojek (notatki 2026-11-03).
@@ -32,7 +40,7 @@ const STAGES := [
 	{"level_idx": 35, "saplings": 4, "moves": 1},
 ]
 const BOSS_RUSH_HP_STEP := 0.25
-# Lowy na roslimonety: progi tygodniowej sumy monet i sadzonki za nie.
+# Lowy na roslimonety: progi sumy monet z calego wydarzenia i sadzonki za nie.
 const HUNT_THRESHOLDS := [
 	{"coins": 50, "saplings": 2},
 	{"coins": 150, "saplings": 2},
@@ -127,7 +135,7 @@ const ROTATION := [
 	},
 	{
 		"id": "coin_hunt", "name": "Lowy na roslimonety", "planting": "standard",
-		"description": "Pokonani wrogowie czasem upuszczaja monety - tapnij, zanim znikna. Liczy sie suma z tygodnia. W tym tygodniu mozesz tez sadzic razem ze znajomym.",
+		"description": "Pokonani wrogowie czasem upuszczaja monety - tapnij, zanim znikna. Liczy sie suma z calego wydarzenia. W tym wydarzeniu mozesz tez sadzic razem ze znajomym.",
 		"coin_hunt": true, "shared_garden": true,
 	},
 	{
@@ -135,4 +143,138 @@ const ROTATION := [
 		"description": "Jak Tasma roslin, ale widac 3 kolejne rosliny. Kazda mozna raz wymienic za 20 roslimonet.",
 		"belt_preview": true, "preview_swap_cost": 20,
 	},
+	# --- Dopisane w 1.3.0 (6.0, 7.1, 7.2): za obecnymi 15, zeby nie zepsuc indeksow w zapisach.
+	# Kolejnosc przeplatana: nowe wydarzenie (N), przeniesiony z dodatkow tryb walki (P)
+	# - tak, zeby nowosci pojawialy sie wczesnie; na koncu reszta przeniesionych:
+	# 16 vanishing_drops (N), 17 seasons (P), 18 two_sides (N), 19 conveyor (P),
+	# 20 pile_after_pile (N), 21 storm (P), 22 post (N), 23 river (P), 24 mirror (N),
+	# 25 tree (P), 26 shade (N), 27 treasures (P), 28 relay (N), 29 swarm (P),
+	# 30 puzzle, 31 single_plant, 32 seeds, 33 transplant, 34 animals, 35 invisible, 36 giant (P).
+	{
+		"id": "vanishing_drops", "name": "Znikajace krople", "planting": "standard",
+		"description": "Krople z Kaktusow znikaja po 4 s, ale kazda jest warta 30 zamiast 20.",
+		"vanishing_drops": true,
+		"help": {"type": "long_drops", "cost": 30, "text": "Krople zostaja 8 s"},
+	},
+	{
+		"id": "seasons", "name": "Pory roku", "planting": "standard", "seasons": true,
+		"description": "Kazdy etap to inna pora roku.",
+		"help": {"type": "umbrella", "cost": 40, "text": "Parasol wylacza pore roku na 30 s"},
+	},
+	{
+		"id": "two_sides", "name": "Atak z dwoch stron", "planting": "standard", "two_sides": true,
+		"description": "Z lewej wpelzaja slimaki i jedza rosliny od tylu.",
+		"help": {"type": "snail_mowers", "cost": 30, "text": "Kosiarki zabieraja tez slimaki"},
+	},
+	{
+		"id": "conveyor", "name": "Ruchome pasy ziemi", "planting": "standard", "conveyor_rows": [1, 3],
+		"description": "Rzedy 2 i 4 to ruchome tasmy.",
+		"help": {"type": "belt_stop", "cost": 30, "text": "Zatrzymanie tasm na 20 s"},
+	},
+	{
+		"id": "pile_after_pile", "name": "Kupka za kupka", "planting": "standard", "pile_after_pile": true,
+		"description": "Kazdy pokonany smiec zostawia kupke. Pnacza zawsze sa w talii.",
+		"help": {"type": "free_vines", "cost": 40, "text": "2 Pnacza gotowe na start"},
+	},
+	{
+		"id": "storm", "name": "Burza", "planting": "standard", "storm": true,
+		"description": "Co jakis czas nadciaga burza.",
+		"help": {"type": "rod", "cost": 40, "text": "Piorunochron chroni pola 3x3"},
+	},
+	{
+		"id": "post", "name": "Ogrodowa poczta", "planting": "standard", "post": true,
+		"description": "Co 30 s golab zrzuca paczke. Tapnij ja, zanim smiec ja ukradnie.",
+		"help": {"type": "fast_pigeon", "cost": 30, "text": "Golab co 20 s"},
+	},
+	{
+		"id": "river", "name": "Rzeka przez ogrod", "planting": "standard", "river_row": 2,
+		"description": "Srodkowym rzedem plynie rzeka.",
+		"help": {"type": "bridges", "cost": 30, "text": "2 darmowe kladki"},
+	},
+	{
+		"id": "mirror", "name": "Lustrzany ogrod", "planting": "standard", "mirror": true,
+		"description": "Roslina w rzedzie 1 pojawia sie tez w 5, a w 2 tez w 4.",
+		"help": {"type": "mirror_free", "cost": 30, "text": "Pierwsze 3 rosliny w zwyklej cenie"},
+	},
+	{
+		"id": "tree", "name": "Ochrona drzewka", "planting": "standard", "tree": true, "final_rubies": 2,
+		"description": "Na planszy rosnie Drzewko Zycia.",
+		"help": {"type": "tree_hp", "cost": 50, "text": "Drzewko z podwojnym zyciem"},
+	},
+	{
+		"id": "shade", "name": "Cien drzew", "planting": "standard", "shade": true,
+		"description": "Cien o szerokosci 3 kolumn przesuwa sie po ogrodzie.",
+		"help": {"type": "stop_shade", "cost": 30, "text": "Cien staje na 20 s"},
+	},
+	{
+		"id": "treasures", "name": "Skarby w ziemi", "planting": "standard", "treasures": 6,
+		"description": "Pod 6 polami ukryte sa skarby.",
+		"help": {"type": "detector", "cost": 30, "text": "Wykrywacz pokazuje 2 skarby"},
+	},
+	{
+		"id": "relay", "name": "Sztafeta", "planting": "standard", "relay": true,
+		"description": "Etap to 3 krotkie poziomy pod rzad. Rosliny i krople zostaja.",
+		"help": {"type": "relay_water", "cost": 40, "text": "+100 kropli przed 2. i 3. poziomem"},
+	},
+	{
+		"id": "swarm", "name": "Pszczeli roj", "planting": "standard", "swarm": true,
+		"description": "Co chwile przelatuje pszczolka.",
+		"help": {"type": "early_bee", "cost": 30, "text": "Pierwsza pszczolka od razu"},
+	},
+	{
+		"id": "puzzle", "name": "Zagadka obronna", "planting": "puzzle", "puzzle": true,
+		"description": "Gotowa plansza i stala liczba kropel.",
+		"help": {"type": "hint", "cost": 20, "text": "Podpowiedz jednego pola"},
+	},
+	{
+		"id": "single_plant", "name": "Jedna roslinka", "planting": "standard", "forced_deck": true, "single_plant": true,
+		"description": "Grasz tylko Kaktusem i jedna wylosowana roslinka.",
+		"help": {"type": "reroll", "cost": 30, "text": "Wylosuj inna roslinke (raz)"},
+	},
+	{
+		"id": "seeds", "name": "Zbieracz nasion", "planting": "standard", "seeds": true,
+		"description": "Pokonane smieci czasem gubia nasionko.",
+		"help": {"type": "double_seeds", "cost": 30, "text": "Nasiona licza sie podwojnie przez 2 fale"},
+	},
+	{
+		"id": "transplant", "name": "Przesadzanie roslin", "planting": "standard", "transplant": true, "enemy_speed": 1.3,
+		"description": "Raz na 10 s mozesz przesadzic roslinke na sasiednie pole.",
+		"help": {"type": "fast_move", "cost": 30, "text": "Przesadzanie co 5 s"},
+	},
+	{
+		"id": "animals", "name": "Uwolnij zwierzatka", "planting": "standard", "animals": true,
+		"description": "Na planszy stoja klatki ze zwierzatkami.",
+		"help": {"type": "weak_cages", "cost": 30, "text": "Klatki maja polowe zycia"},
+	},
+	{
+		"id": "invisible", "name": "Niewidzialne smieci", "planting": "standard", "invisible": true,
+		"description": "Czesc smieci jest prawie niewidoczna.",
+		"help": {"type": "firefly", "cost": 30, "text": "Swietlik pokazuje wrogow w jednym rzedzie"},
+	},
+	{
+		"id": "giant", "name": "Olbrzymia roslinka", "planting": "standard", "giant": true, "enemy_hp": 1.3,
+		"description": "Na poczatku wybierz roslinke, ktora stanie sie olbrzymem.",
+		"help": {"type": "giant_boost", "cost": 40, "text": "Olbrzym zaczyna z nawozem"},
+	},
 ]
+
+# --- Dostep do wydarzenia po id (miksowanie, wyzwania sezonowe, testy) ---
+static func index_of(event_id: String) -> int:
+	for i in range(ROTATION.size()):
+		if ROTATION[i]["id"] == event_id:
+			return i
+	return -1
+
+# Zasady (slownik wpisu ROTATION) wydarzenia o tym id; pusty, gdy nie ma takiego.
+static func rules_of(event_id: String) -> Dictionary:
+	var idx := index_of(event_id)
+	return ROTATION[idx] if idx >= 0 else {}
+
+static func title(entry: Dictionary) -> String:
+	return Lang.t("event_" + entry["id"])
+
+static func description(entry: Dictionary) -> String:
+	return Lang.t("event_%s_desc" % entry["id"])
+
+static func help_text(entry: Dictionary) -> String:
+	return Lang.t("event_%s_help" % entry["id"])

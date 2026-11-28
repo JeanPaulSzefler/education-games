@@ -1,8 +1,9 @@
 class_name AddonData
 extends RefCounted
 
-# Dwie rotacje obok wydarzenia tygodnia (ankiety 2026-10-30 i 2026-11-03):
-# dodatki i gry edukacyjne. Kazdy wpis trwa DURATION_DAYS dni, potem przychodzi
+# Dwie rotacje obok wydarzenia (ankiety 2026-10-30, 2026-11-03 i 2026-11-28):
+# dodatki (mini-gry i wydarzenia meta, 7 dni) i gry edukacyjne (5 dni). Kazdy wpis trwa
+# tyle dni, ile podaje duration_days(), potem przychodzi
 # nastepny, a po ostatnim rotacja zaczyna sie od poczatku. Postepy wpisu znikaja
 # razem z nim (poza albumem naklejek). Nazwy i opisy sa w scripts/i18n/addons.gd
 # pod kluczami "addon_<id>", "addon_<id>_desc" i "addon_<id>_help".
@@ -12,7 +13,9 @@ extends RefCounted
 #       "maze"    Labirynt pszczolki (bee_maze.gd), etapy z gwiazdkami
 #       "memory", "catch", "quiz", "sort_game"  mini-gry bez etapow
 #       "album", "bingo", "duel"  wydarzenia meta (rotation_screen.gd)
-const DURATION_DAYS := 5
+const DURATION_DAYS := 7
+# Gry edukacyjne zmieniaja sie jak dotad co 5 dni.
+const EDU_DURATION_DAYS := 5
 const KIND_ADDON := "addon"
 const KIND_EDU := "edu"
 
@@ -28,55 +31,31 @@ const STAGE_REWARDS := [
 const REPLAY_COINS := 10
 const REPLAY_SAPLING_EVERY := 3
 
+# Kolejnosc (6.0): 7 dotychczasowych dodatkow meta/mini-gier przeplata sie z nowymi
+# mini-gierami, zeby nowosci byly widoczne od poczatku; reszta nowych idzie na koncu:
+# memory, whack, catch, vine_snake, bingo, singing_flowers, maze, differences, album,
+# bee_flight, path_build, bed_blocks, duel, pot_tower, seed_throw, seed_to_tree, pipes,
+# frog_jump, veggie_sudoku, four_row, connect_flowers, wheelbarrow, garden_rhythm.
+# Tryby walki (Pory roku, Burza itd.) sa teraz wydarzeniami (EventData.ROTATION).
 const ADDONS := [
 	{"id": "memory", "kind": "memory", "help": {"type": "preview", "cost": 30}},
-	{"id": "seasons", "kind": "combat", "planting": "standard", "seasons": true,
-		"help": {"type": "umbrella", "cost": 40}},
-	{"id": "catch", "kind": "catch"},
-	{"id": "conveyor", "kind": "combat", "planting": "standard", "conveyor_rows": [1, 3],
-		"help": {"type": "belt_stop", "cost": 30}},
-	{"id": "bingo", "kind": "bingo", "help": {"type": "swap_task", "cost": 40}},
-	{"id": "storm", "kind": "combat", "planting": "standard", "storm": true,
-		"help": {"type": "rod", "cost": 40}},
-	{"id": "maze", "kind": "maze"},
-	{"id": "river", "kind": "combat", "planting": "standard", "river_row": 2,
-		"help": {"type": "bridges", "cost": 30}},
-	{"id": "album", "kind": "album"},
-	{"id": "tree", "kind": "combat", "planting": "standard", "tree": true, "final_rubies": 2,
-		"help": {"type": "tree_hp", "cost": 50}},
-	{"id": "path_build", "kind": "path", "help": {"type": "stones", "cost": 40}},
-	{"id": "treasures", "kind": "combat", "planting": "standard", "treasures": 6,
-		"help": {"type": "detector", "cost": 30}},
-	{"id": "swarm", "kind": "combat", "planting": "standard", "swarm": true,
-		"help": {"type": "early_bee", "cost": 30}},
-	{"id": "puzzle", "kind": "combat", "planting": "puzzle", "puzzle": true,
-		"help": {"type": "hint", "cost": 20}},
-	{"id": "duel", "kind": "duel"},
-	{"id": "single_plant", "kind": "combat", "planting": "standard", "forced_deck": true, "single_plant": true,
-		"help": {"type": "reroll", "cost": 30}},
-	{"id": "seeds", "kind": "combat", "planting": "standard", "seeds": true,
-		"help": {"type": "double_seeds", "cost": 30}},
-	{"id": "transplant", "kind": "combat", "planting": "standard", "transplant": true, "enemy_speed": 1.3,
-		"help": {"type": "fast_move", "cost": 30}},
-	{"id": "animals", "kind": "combat", "planting": "standard", "animals": true,
-		"help": {"type": "weak_cages", "cost": 30}},
-	{"id": "invisible", "kind": "combat", "planting": "standard", "invisible": true,
-		"help": {"type": "firefly", "cost": 30}},
-	{"id": "giant", "kind": "combat", "planting": "standard", "giant": true, "enemy_hp": 1.3,
-		"help": {"type": "giant_boost", "cost": 40}},
-	# Mini-gry z ankiet 2026-11-28. kind "minigame": wlasna scena ("scene");
-	# "thresholds" - progi wyniku jednej gry, "stars": true - 5 etapow z gwiazdkami.
 	{"id": "whack", "kind": "minigame", "scene": "res://scenes/minigames/Whack.tscn",
 		"thresholds": [{"score": 15, "saplings": 1}, {"score": 30, "saplings": 2}, {"score": 40, "saplings": 3}]},
+	{"id": "catch", "kind": "catch"},
 	{"id": "vine_snake", "kind": "minigame", "scene": "res://scenes/minigames/VineSnake.tscn",
 		"thresholds": [{"score": 10, "saplings": 1}, {"score": 18, "saplings": 2}, {"score": 28, "saplings": 3}]},
+	{"id": "bingo", "kind": "bingo", "help": {"type": "swap_task", "cost": 40}},
 	{"id": "singing_flowers", "kind": "minigame", "scene": "res://scenes/minigames/SingingFlowers.tscn",
 		"thresholds": [{"score": 5, "saplings": 1}, {"score": 8, "saplings": 2}, {"score": 12, "saplings": 3}]},
+	{"id": "maze", "kind": "maze"},
 	{"id": "differences", "kind": "minigame", "scene": "res://scenes/minigames/Differences.tscn", "stars": true},
+	{"id": "album", "kind": "album"},
 	{"id": "bee_flight", "kind": "minigame", "scene": "res://scenes/minigames/BeeFlight.tscn",
 		"thresholds": [{"score": 10, "saplings": 1}, {"score": 25, "saplings": 2}, {"score": 45, "saplings": 3}]},
+	{"id": "path_build", "kind": "path", "help": {"type": "stones", "cost": 40}},
 	{"id": "bed_blocks", "kind": "minigame", "scene": "res://scenes/minigames/BedBlocks.tscn",
 		"thresholds": [{"score": 250, "saplings": 1}, {"score": 600, "saplings": 2}, {"score": 1200, "saplings": 3}]},
+	{"id": "duel", "kind": "duel"},
 	{"id": "pot_tower", "kind": "minigame", "scene": "res://scenes/minigames/PotTower.tscn",
 		"thresholds": [{"score": 10, "saplings": 1}, {"score": 20, "saplings": 2}, {"score": 35, "saplings": 3}]},
 	{"id": "seed_throw", "kind": "minigame", "scene": "res://scenes/minigames/SeedThrow.tscn",
@@ -96,6 +75,14 @@ const ADDONS := [
 		"thresholds": [{"score": 50, "saplings": 1}, {"score": 70, "saplings": 2}, {"score": 90, "saplings": 3}]},
 ]
 
+# Stara kolejnosc dodatkow sprzed podzialu (6.0), tylko do migracji zapisow bez "id"
+# w rotacji: wskazuje, ktory dodatek gracz mial. Nie zmieniac.
+const OLD_ADDON_IDS := ["memory", "seasons", "catch", "conveyor", "bingo", "storm", "maze", "river",
+	"album", "tree", "path_build", "treasures", "swarm", "puzzle", "duel", "single_plant", "seeds",
+	"transplant", "animals", "invisible", "giant", "whack", "vine_snake", "singing_flowers",
+	"differences", "bee_flight", "bed_blocks", "pot_tower", "seed_throw", "seed_to_tree", "pipes",
+	"frog_jump", "veggie_sudoku", "four_row", "connect_flowers", "wheelbarrow", "garden_rhythm"]
+
 # Gry edukacyjne: osobna rotacja i osobny przycisk na sciezce.
 const EDU := [
 	{"id": "quiz", "kind": "quiz"},
@@ -111,6 +98,10 @@ const EDU := [
 
 static func entries(kind: String) -> Array:
 	return EDU if kind == KIND_EDU else ADDONS
+
+# Ile dni trwa wpis rotacji tego rodzaju.
+static func duration_days(kind: String) -> int:
+	return EDU_DURATION_DAYS if kind == KIND_EDU else DURATION_DAYS
 
 static func has_stages(entry: Dictionary) -> bool:
 	return ["combat", "path", "maze"].has(entry.get("kind", "")) or entry.get("stars", false)
