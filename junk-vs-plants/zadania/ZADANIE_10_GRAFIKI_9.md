@@ -321,7 +321,7 @@ Pliki do zrobienia: 20 par, czyli 40 plików.
 
 ## Wynik
 
-Dodano 152 pliki PNG z części A, w tym trzy opcjonalne ikony sklepu i 20 par ilustracji do gry „Oszczędzanie energii”. Wszystkie pozycje z tabel są gotowe. Użyto generatora obrazów i osobno rysowanych ilustracji wektorowych wyeksportowanych do PNG. Część B czeka na opisy.
+Dodano 152 pliki PNG z części A, w tym trzy opcjonalne ikony sklepu i 20 par ilustracji do gry „Oszczędzanie energii”. Wszystkie pozycje z tabel są gotowe. Pierwsza wersja łączyła obrazy z generatora i ilustracje wektorowe. W poprawce wizualnej zastąpiono 140 ilustracji wektorowych nowymi grafikami opartymi na ImageGen. Kolory kwiatów i kropli przygotowano ze wspólnego wzoru, żeby zachować czytelne kształty w obrębie gry. Część B czeka na opisy.
 
 Sprawdzono nazwy, wymiary, przezroczystość i wygląd grafik. Godot 4.7.2 zaimportował wszystkie 152 pliki. Próba uruchomienia 20 scen mini-gier i sprawdzenie pięciu grafik planszy zakończyły się bez błędów ładowania. Test planszy doszedł do `BOARD SMOKE DONE` przed dodaniem grafik i po ich dodaniu. W obu przebiegach silnik zgłosił ten sam wyciek zasobu przy zamknięciu. Po zamknięciu „Połącz kwiaty” silnik zgłosił cztery węzły `TextureRect`, które scena przechowuje poza drzewem w słowniku `art`. Testy przeprowadzono w trybie headless.
 
