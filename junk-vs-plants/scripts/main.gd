@@ -75,6 +75,7 @@ const PROJECTILE_SPEED := 300.0
 const AIMED_PROJECTILE_COLOR := Color(1.0, 0.45, 0.6)
 const VOLLEY_PROJECTILE_COLOR := Color(0.65, 0.35, 0.9)
 const BURN_COLOR := Color(1.0, 0.6, 0.35)
+const POISON_COLOR := Color(0.7, 1.0, 0.65)
 const FROZEN_COLOR := Color(0.6, 0.85, 1.0)
 
 const HEALTH_BAR_HIDE_DELAY := 2.0
@@ -97,7 +98,12 @@ const FERTILIZER_TAP_SIZE := 88
 const FERTILIZER_BOOST_MULTIPLIER := 2.5
 const FERTILIZER_BOOST_DURATION := 9.0
 # Rosliny jednorazowe trzymaja nawoz az do uzycia, zamiast tracic go po czasie.
-const ONE_SHOT_ROLES := ["freeze", "burn", "bomb", "gust"]
+const ONE_SHOT_ROLES := ["freeze", "burn", "bomb", "gust", "scare"]
+# Kasztanowiec (lob): czas lotu, wysokosc luku (px) i o ile przed celem laduje kasztan.
+const LOB_TIME := 0.75
+const LOB_ARC := 90.0
+const LOB_LEAD := 36.0
+var lobs: Array = []
 # Losowa talia, w ktorej jedynymi bijacymi sa jednorazowe: tyle s odnawiania.
 const QUICK_ONE_SHOT_RECHARGE := 1.0
 var quick_one_shots_cache := -1
@@ -318,6 +324,8 @@ var last_enemy_texture := ""
 var event_game := false
 var event_rules := {}
 var help_type := ""
+# Wszystkie pomoce tego etapu (miks wydarzen moze miec dwie); help_type to pierwsza.
+var help_types: Array = []
 var sky_drop_timer := SKY_DROP_FIRST_INTERVAL
 var fertilizer_event_timer := 0.0
 # Noc i mgla: nakladki na pola [kolumna][rzad]; latarnia swieci nad jednym rzedem.
@@ -380,10 +388,14 @@ func _ready() -> void:
 		event_rules = GameState.playing_event()
 		belt = event_rules["planting"] == "belt"
 		if GameState.event_help_active and event_rules.has("help"):
-			help_type = event_rules["help"]["type"]
+			help_types.append(event_rules["help"]["type"])
+		if GameState.event_help_active:
+			help_types.append_array(GameState.event_help_types)
+		GameState.event_help_types = []
+		help_type = help_types[0] if not help_types.is_empty() else ""
 		GameState.event_help_active = false
 		# Powtorka etapu bez ponownego zakupu nie zachowuje kupionej czwartej rosliny.
-		if event_rules.get("forced_deck", false) and help_type == "":
+		if event_rules.get("forced_deck", false) and not (help_types.has("fourth_plant") or help_types.has("reroll")):
 			GameState.current_loadout = GameState.event_forced_plants.duplicate()
 		# Kupka za kupka: Pnacza zawsze w talii, poza limitem miejsc.
 		if event_rules.get("pile_after_pile", false) and not GameState.current_loadout.has(_plant_index("vines")):
@@ -421,8 +433,11 @@ func _ready() -> void:
 		_setup_duel()
 	if event_game:
 		_setup_event()
-		if AddonModes.is_needed(event_rules):
-			modes = AddonModes.new(self, event_rules, help_type)
+		if SeasonalModes.is_seasonal(event_rules):
+			modes = SeasonalModes.new(self, event_rules, help_type, help_types)
+			modes.setup()
+		elif AddonModes.is_needed(event_rules):
+			modes = AddonModes.new(self, event_rules, help_type, help_types)
 			modes.setup()
 	elif not team and not duel and GameState.current_level_index == 0 and not GameState.is_guide_seen("tutorial_play"):
 		_start_tutorial()
@@ -1188,7 +1203,8 @@ func _place_plant(type_idx: int, col: int, row: int, power := 0.0) -> String:
 		"id": _new_entity_id(), "power": power,
 		"node": node, "hp": plant_hp, "max_hp": plant_hp, "col": col, "row": row,
 		"type_idx": type_idx, "atk_timer": 0.0,
-		"gen_timer": pt.get("water_interval", 0.0) * _cactus_water_multiplier(),
+		"gen_timer": pt["water_interval"] * _cactus_water_multiplier() if pt.has("water_interval") else pt.get("period", 0.0),
+		"age": 0.0,
 		"bar": bar, "hurt_timer": HEALTH_BAR_HIDE_DELAY + 1.0,
 		"boost_ring": ring, "boosted": false, "boost_timer": 0.0,
 		"disable_timer": 0.0, "used": false,
@@ -1296,6 +1312,7 @@ func _process(delta: float) -> void:
 	_update_plants(delta)
 	_update_projectiles(delta)
 	_update_homing_projectiles(delta)
+	_update_lobs(delta)
 	_update_gusts(delta)
 	_update_enemies(delta)
 	_update_boss_specials(delta)
@@ -1440,7 +1457,7 @@ func _launch_wave() -> void:
 
 # Koniec fali (wyczyszczona plansza albo wejscie nastepnej): nagrody trybow.
 func _finish_wave() -> void:
-	if help_type == "boss_water" and current_wave < waves.size():
+	if help_types.has("boss_water") and current_wave < waves.size():
 		water += BOSS_RUSH_WATER
 	if modes != null:
 		modes.on_wave_end()
@@ -1565,6 +1582,9 @@ func _create_pile(col: int, row: int, hp: int = JUNK_PILE_HP) -> Dictionary:
 # Kazda kupka wypuszcza na fale jednego slabego wroga (Butelke albo Puszke),
 # wstawionego w losowe miejsce kolejki.
 func _add_pile_enemies(queue: Array) -> void:
+	# Dzien Ziemi: kupki wypuszczaja szkodniki same, na koniec fali (SeasonalModes).
+	if event_rules.has("earth_day"):
+		return
 	for pile in junk_piles.values():
 		if pile.has("cage") or pile.has("residue"):
 			continue
@@ -1673,6 +1693,7 @@ func _update_plants(delta: float) -> void:
 				plant["boost_ring"].visible = false
 		if plant["disable_timer"] > 0.0:
 			plant["disable_timer"] -= delta
+		plant["age"] += delta
 		if plant["poison_timer"] > 0.0:
 			plant["poison_timer"] -= delta
 			if plant["poison_timer"] <= 0.0:
@@ -1686,7 +1707,7 @@ func _update_plants(delta: float) -> void:
 		var power: float = plant["power"]
 
 		match pt["role"]:
-			"shooter":
+			"shooter", "slow_shot", "poison", "splash":
 				if plant["disable_timer"] <= 0.0:
 					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
@@ -1701,9 +1722,9 @@ func _update_plants(delta: float) -> void:
 							# Olbrzym strzela w obu swoich rzedach naraz.
 							var giant_row: int = row + 1 if plant.get("giant", false) else -1
 							_animate_shooter_shot(plant, func():
-								_spawn_projectile(row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src)
+								_spawn_projectile(row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power)
 								if giant_row >= 0:
-									_spawn_projectile(giant_row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src))
+									_spawn_projectile(giant_row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power))
 			"volley":
 				# Aronia: krotki zasieg (range_cells pol przed nia), salwa kilku
 				# pociskow naraz - od gory do dolu pola.
@@ -1753,7 +1774,11 @@ func _update_plants(delta: float) -> void:
 							_animate_melee_punch(plant, _enemy_center(foe))
 			"generator":
 				var water_speed: float = modes.water_speed(plant) if modes != null else 1.0
-				plant["gen_timer"] -= delta * boost * power * water_speed
+				# Krokus: przez boost_time s po posadzeniu daje krople 2x czesciej.
+				var early_boost: float = 2.0 if pt.has("boost_time") and plant["age"] < pt["boost_time"] else 1.0
+				# Zasypane sniegiem / trafione sniezka pole: roslina nie dziala.
+				if plant["disable_timer"] <= 0.0:
+					plant["gen_timer"] -= delta * boost * power * water_speed * early_boost
 				if plant["gen_timer"] <= 0.0:
 					plant["gen_timer"] = pt["water_interval"] * _cactus_water_multiplier()
 					var drops: int = pt.get("water_drops", 1) * (2 if plant.get("giant", false) else 1)
@@ -1761,6 +1786,55 @@ func _update_plants(delta: float) -> void:
 						_spawn_water_drop(plant["node"].position, pt["water_value"])
 						if modes != null:
 							modes.on_cactus_drop(water_drops.back())
+			"healer":
+				# Serduszka: co period s leczy rosliny w polach 3x3 wokol siebie.
+				if plant["disable_timer"] <= 0.0:
+					plant["gen_timer"] -= delta * boost * tempo
+				if plant["gen_timer"] <= 0.0:
+					plant["gen_timer"] = pt["period"]
+					_heal_around(plant, pt["heal"] * power * boost)
+			"spell":
+				# Kwiat Paproci: co period s losowy czar.
+				if plant["disable_timer"] <= 0.0:
+					plant["gen_timer"] -= delta * boost * tempo
+				if plant["gen_timer"] <= 0.0:
+					plant["gen_timer"] = pt["period"]
+					_cast_spell(plant, pt, power * boost)
+			"tri_shot":
+				# Gwiazda Betlejemska: naraz w swoim rzedzie i w rzedach nad i pod nia.
+				if plant["disable_timer"] <= 0.0:
+					plant["atk_timer"] -= delta * boost * tempo
+					if plant["atk_timer"] <= 0.0 and _tri_shot_has_target(plant):
+						plant["atk_timer"] = pt["interval"]
+						var trow: int = plant["row"]
+						var tdmg: float = pt["dmg"] * boost * power
+						var tsrc: int = plant["type_idx"]
+						var tx: float = plant["base_pos"].x + CELL
+						_animate_shooter_shot(plant, func():
+							for r in range(max(0, trow - 1), min(ROWS - 1, trow + 1) + 1):
+								_spawn_projectile(r, tx, tdmg, false, 0.4, INF, Color(1, 1, 1), tsrc, power))
+			"lob":
+				# Kasztanowiec: lukiem w pierwszego smiecia w rzedzie.
+				if plant["disable_timer"] <= 0.0:
+					plant["atk_timer"] -= delta * boost * tempo
+					if plant["atk_timer"] <= 0.0:
+						var lob_target := _find_enemy_in_row(plant["row"])
+						if not lob_target.is_empty():
+							plant["atk_timer"] = pt["interval"]
+							var ldmg: float = pt["dmg"] * boost * power
+							var lsrc: int = plant["type_idx"]
+							var lrow: int = plant["row"]
+							var lfrom: Vector2 = plant["base_pos"] + Vector2(CELL - 16, 8)
+							var land_x: float = max(lob_target["x"] - LOB_LEAD, plant["base_pos"].x + CELL * 0.6)
+							_animate_shooter_shot(plant, func(): _spawn_lob(lfrom, lrow, land_x, ldmg, lsrc))
+			"thorns":
+				# Jezyna: smieci stojace na jej polu traca zycie (nie blokuje ich, nie da sie jej zjesc).
+				if plant["disable_timer"] <= 0.0:
+					var thorn_dmg: float = pt["thorns_dps"] * boost * power * delta
+					for e in enemies:
+						if e["row"] == plant["row"] and not _is_untouchable(e) and _enemy_col(e) == plant["col"]:
+							e["hp"] -= thorn_dmg * _damage_mult(plant["type_idx"], e)
+							_flash_health_bar(e)
 			"gust":
 				# Jednorazowa: wyzwala sie, gdy jakikolwiek szkodnik jest juz
 				# CALY widoczny w jej rzedzie (a nie tylko czubkiem nosa przy
@@ -1777,6 +1851,196 @@ func _update_plants(delta: float) -> void:
 
 	for plant in dead:
 		_plant_beaten(plant)
+
+# --- Rosliny sezonowe (plan 5.2) ---
+# Kolumna, w ktorej stoi srodek szkodnika.
+func _enemy_col(e: Dictionary) -> int:
+	return clampi(int((e["x"] + (CELL - 16) / 2.0 - GRID_LEFT) / CELL), 0, COLS - 1)
+
+# Napis unoszacy sie nad plansza (leczenie, czary, nagrody).
+func _float_text(pos: Vector2, text: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = text
+	label.position = pos
+	label.add_theme_font_size_override("font_size", 24)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	label.add_theme_constant_override("outline_size", 5)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(label)
+	var tw := label.create_tween()
+	tw.tween_property(label, "position:y", pos.y - 44.0, 0.9)
+	tw.parallel().tween_property(label, "modulate:a", 0.0, 0.9)
+	tw.tween_callback(label.queue_free)
+
+# Serduszka: leczy rosliny w polach 3x3 wokol (bez rosliny-sciany Jezyny).
+func _heal_around(plant: Dictionary, amount: float) -> void:
+	for other in plants:
+		if abs(other["col"] - plant["col"]) > 1 or abs(other["row"] - plant["row"]) > 1:
+			continue
+		if other["max_hp"] >= 9000.0 or other["hp"] >= other["max_hp"]:
+			continue
+		other["hp"] = min(other["max_hp"], other["hp"] + amount)
+		_flash_health_bar(other)
+		_float_text(other["node"].position + Vector2(CELL / 2.0 - 20, -6), "+", Color(0.4, 1.0, 0.5))
+
+# Kwiat Paproci: losowy czar - krople, mroz w swoim rzedzie albo odnowienie roslin w pasku.
+func _cast_spell(plant: Dictionary, pt: Dictionary, strength: float) -> void:
+	var origin: Vector2 = plant["node"].position + Vector2(CELL / 2.0 - 16, -10)
+	match randi() % 3:
+		0:
+			var amount := int(round(pt["spell_water"] * strength))
+			water += amount
+			_float_text(origin, "+%d" % amount, Color(0.5, 0.8, 1.0))
+			message_label.text = Lang.f("spell_water", [amount])
+		1:
+			for e in enemies:
+				if e["row"] == plant["row"] and not _is_untouchable(e) and not e["is_boss"]:
+					e["slow_timer"] = max(e["slow_timer"], pt["spell_freeze"] * strength)
+					e["slow_factor"] = 0.0
+					e["node"].modulate = FROZEN_COLOR
+			_float_text(origin, "*", Color(0.7, 0.9, 1.0))
+			message_label.text = Lang.t("spell_freeze")
+		_:
+			plant_cooldowns.clear()
+			_float_text(origin, "!", Color(1.0, 0.9, 0.3))
+			message_label.text = Lang.t("spell_recharge")
+	_update_hud()
+
+# Gwiazda Betlejemska strzela, gdy cokolwiek (szkodnik, kupka) jest w jej rzedzie albo obok.
+func _tri_shot_has_target(plant: Dictionary) -> bool:
+	for r in range(max(0, plant["row"] - 1), min(ROWS - 1, plant["row"] + 1) + 1):
+		if not _find_enemy_in_row(r).is_empty() or _pile_in_row_between(r, plant["base_pos"].x, INF) != null:
+			return true
+	return false
+
+# Kasztan lecacy lukiem: laduje w polu celu i rani szkodniki w tym polu i w polu za nim.
+func _spawn_lob(from: Vector2, row: int, land_x: float, dmg: float, src: int) -> void:
+	var node := _make_projectile_node(_projectile_color(src), 24)
+	node.position = from
+	add_child(node)
+	var to := Vector2(land_x + 8.0, GRID_TOP + row * CELL + CELL * 0.45)
+	lobs.append({"node": node, "from": from, "to": to, "t": 0.0, "row": row, "dmg": dmg, "src": src, "land_x": land_x})
+
+func _update_lobs(delta: float) -> void:
+	for lob in lobs.duplicate():
+		lob["t"] += delta
+		var k: float = min(lob["t"] / LOB_TIME, 1.0)
+		var pos: Vector2 = lob["from"].lerp(lob["to"], k) - Vector2(0, sin(PI * k) * LOB_ARC)
+		lob["node"].position = pos
+		lob["node"].rotation += delta * 9.0
+		if k >= 1.0:
+			_lob_impact(lob)
+			lob["node"].queue_free()
+			lobs.erase(lob)
+
+func _lob_impact(lob: Dictionary) -> void:
+	var from_x: float = lob["land_x"] - CELL * 0.5
+	var to_x: float = lob["land_x"] + CELL * 1.5
+	for e in enemies:
+		if e["row"] == lob["row"] and e["x"] >= from_x and e["x"] <= to_x and not _is_untouchable(e):
+			e["hp"] -= lob["dmg"] * _damage_mult(lob["src"], e)
+			_flash_health_bar(e)
+	for pile in junk_piles.values().duplicate():
+		if pile["row"] == lob["row"] and _pile_x(pile) >= from_x and _pile_x(pile) <= to_x:
+			_damage_pile(pile, lob["dmg"])
+	_burst_effect(Vector2(lob["land_x"] + CELL * 0.5, GRID_TOP + lob["row"] * CELL + CELL * 0.5), CELL * 0.9, Color(0.6, 0.4, 0.2, 0.7))
+
+# Krotki rozblysk (kolo, ktore rosnie i znika) - ladowanie kasztana, rozprysk, dynia.
+func _burst_effect(center: Vector2, radius: float, color: Color) -> void:
+	var fx := Polygon2D.new()
+	fx.polygon = _circle_points(16)
+	fx.color = color
+	fx.position = center
+	fx.scale = Vector2(radius * 0.4, radius * 0.4)
+	add_child(fx)
+	var tw := fx.create_tween()
+	tw.tween_property(fx, "scale", Vector2(radius, radius), 0.18)
+	tw.parallel().tween_property(fx, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(fx.queue_free)
+
+# Dodatkowe skutki trafienia pociskiem zaleznie od rosliny, ktora go wystrzelila.
+func _projectile_hit_effects(proj: Dictionary, e: Dictionary) -> void:
+	var src: int = proj["src"]
+	if src < 0 or src >= PLANT_TYPES.size():
+		return
+	var pt: Dictionary = PLANT_TYPES[src]
+	match pt["role"]:
+		"slow_shot":
+			# Przebisnieg: zwalnia, ale nie nadpisuje mocniejszego zamrozenia.
+			var factor: float = pt["slow_factor"]
+			if e["slow_timer"] <= 0.0 or e["slow_factor"] >= factor:
+				e["slow_timer"] = max(e["slow_timer"], pt["slow_time"])
+				e["slow_factor"] = factor
+				if not e.get("telegraphing", false):
+					e["node"].modulate = _enemy_base_modulate(e)
+		"poison":
+			# Konwalia: trucizna bez kumulacji (nowa dopiero po wygasnieciu starej).
+			if e.get("poison_timer", 0.0) <= 0.0:
+				e["poison_timer"] = pt["poison_time"]
+				e["poison_dps"] = pt["poison_dps"] * proj["power"]
+				if not e.get("telegraphing", false):
+					e["node"].modulate = _enemy_base_modulate(e)
+		"splash":
+			# Chryzantema: rozprysk na szkodnika tuz za celem (pole dalej od domu).
+			var splash_dmg: float = proj["dmg"] * pt["splash"]
+			for other in enemies:
+				if other != e and other["row"] == e["row"] and not _is_untouchable(other) \
+						and other["x"] > e["x"] and other["x"] <= e["x"] + CELL:
+					other["hp"] -= splash_dmg * _damage_mult(src, other)
+					_flash_health_bar(other)
+			_burst_effect(_enemy_center(e) + Vector2(CELL * 0.4, 0), CELL * 0.6, Color(1.0, 0.7, 0.25, 0.6))
+
+# Trucizna Konwalii: HP/s przez poison_time (czeka, gdy szkodnik jest nietykalny).
+func _update_poison(e: Dictionary, delta: float) -> void:
+	var left: float = e.get("poison_timer", 0.0)
+	if left <= 0.0 or _is_untouchable(e):
+		return
+	e["poison_timer"] = left - delta
+	e["hp"] -= e["poison_dps"] * min(delta, left)
+	_flash_health_bar(e)
+	if e["poison_timer"] <= 0.0 and not e.get("telegraphing", false):
+		e["node"].modulate = _enemy_base_modulate(e)
+
+# Lawenda: szkodnik w polach 3x3 wokol niej idzie wolniej (kilka Lawend sie nie kumuluje).
+func _aura_slow_mult(e: Dictionary) -> float:
+	var mult := 1.0
+	var col := _enemy_col(e)
+	for plant in plants:
+		var pt: Dictionary = PLANT_TYPES[plant["type_idx"]]
+		if pt["role"] != "aura_slow" or plant["disable_timer"] > 0.0:
+			continue
+		if abs(plant["col"] - col) <= 1 and abs(plant["row"] - e["row"]) <= 1:
+			mult = min(mult, clampf(1.0 - (1.0 - pt["aura_factor"]) * plant["power"], 0.2, 1.0))
+	return mult
+
+# Dyniowa Latarnia: szkodniki w polach 3x3 wokol zawracaja i uciekaja w prawo przez scare_time s.
+func _trigger_scare(plant: Dictionary, pt: Dictionary) -> void:
+	var duration: float = pt["scare_time"] * _plant_boost(plant) * plant["power"]
+	for e in enemies:
+		if e["is_boss"] or _is_untouchable(e) or e.has("away") or e.has("carrying"):
+			continue
+		if abs(e["row"] - plant["row"]) <= 1 and abs(_enemy_col(e) - plant["col"]) <= 1:
+			e["scared"] = duration
+			if e["node"] is TextureRect:
+				e["node"].flip_h = true
+	_burst_effect(plant["node"].position + Vector2(CELL * 0.4, CELL * 0.4), CELL * 1.6, Color(1.0, 0.65, 0.15, 0.6))
+	GameState.record_bingo("one_shot")
+	_remove_plant(plant)
+
+# Przestraszony szkodnik ucieka w prawo (do konca planszy), niczego nie gryzie.
+func _move_scared(e: Dictionary, delta: float) -> void:
+	e["scared"] -= delta
+	e["x"] = min(e["x"] + e["speed"] * 1.4 * delta, float(GRID_LEFT + COLS * CELL) - 4.0)
+	e["node"].position.x = e["x"]
+	e["bite_timer"] = 0.0
+	e["anim_t"] += delta
+	e["node"].position.y = e["base_y"] + sin(e["anim_t"] * 14.0 + e["phase"]) * 3.0
+	if e["scared"] <= 0.0:
+		e.erase("scared")
+		e["node"].position.y = e["base_y"]
+		if e["node"] is TextureRect and not e.has("carrying"):
+			e["node"].flip_h = false
 
 # Widoczne wyrzucenie pocisku (Kukurydza, Pokrzywa, Aronia, Roza): nabiera
 # (odchylenie w lewo + skala 0.9 w poziomie), wyrzut (do przodu + skala 1.1,
@@ -1861,7 +2125,7 @@ func _find_enemy_closest_to_house() -> Dictionary:
 # src: rodzaj rosliny, ktora strzelila (Sortowanie smieci liczy po nim obrazenia,
 # a z niego bierze sie tez kolor pocisku - "projectile_color" w PlantData).
 # tint != bialy nadpisuje kolor rosliny.
-func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_frac: float = 0.4, max_x: float = INF, tint: Color = Color(1, 1, 1), src := -1) -> void:
+func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_frac: float = 0.4, max_x: float = INF, tint: Color = Color(1, 1, 1), src := -1, power := 1.0) -> void:
 	var color := tint if tint != Color(1, 1, 1) else _projectile_color(src)
 	var node := _make_projectile_node(color, 18)
 	node.position = Vector2(x, GRID_TOP + row * CELL + y_frac * (CELL - 16))
@@ -1869,7 +2133,7 @@ func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_f
 	add_child(node)
 	var tw := node.create_tween()
 	tw.tween_property(node, "scale", Vector2(1, 1), 0.1)
-	projectiles.append({"id": _new_entity_id(), "node": node, "row": row, "x": x, "dmg": dmg, "pierce": pierce, "hit_enemies": [], "max_x": max_x, "src": src})
+	projectiles.append({"id": _new_entity_id(), "node": node, "row": row, "x": x, "dmg": dmg, "pierce": pierce, "hit_enemies": [], "max_x": max_x, "src": src, "power": power})
 
 # Kolor pocisku rosliny src (bialy = zielony kolec Pokrzywy jak dawniej).
 func _projectile_color(src: int) -> Color:
@@ -1932,6 +2196,7 @@ func _update_projectiles(delta: float) -> void:
 			if e["row"] == proj["row"] and abs(e["x"] - proj["x"]) < CELL / 2 and not proj["hit_enemies"].has(e):
 				e["hp"] -= proj["dmg"] * _damage_mult(proj["src"], e)
 				_flash_health_bar(e)
+				_projectile_hit_effects(proj, e)
 				proj["hit_enemies"].append(e)
 				if not proj["pierce"]:
 					to_remove.append(proj)
@@ -1996,6 +2261,7 @@ func _update_enemies(delta: float) -> void:
 	var bombs := []
 	for e in enemies:
 		_update_burn(e, delta)
+		_update_poison(e, delta)
 		if e["hp"] <= 0:
 			dead.append(e)
 			continue
@@ -2006,6 +2272,11 @@ func _update_enemies(delta: float) -> void:
 			e["push_left"] -= step
 			e["x"] = min(e["x"] + step, float(GRID_LEFT + COLS * CELL))
 			e["node"].position.x = e["x"]
+			continue
+
+		# Dyniowa Latarnia: przestraszony szkodnik ucieka w prawo.
+		if e.get("scared", 0.0) > 0.0:
+			_move_scared(e, delta)
 			continue
 
 		# Kradziez lupu (1.7): czekajacy na powrot i uciekajacy z lupem.
@@ -2040,6 +2311,11 @@ func _update_enemies(delta: float) -> void:
 				_trigger_burn(blocking_plant, bpt, e)
 				e["bite_timer"] = 0.0
 				continue
+			if bpt["role"] == "scare" and not blocking_plant["used"]:
+				blocking_plant["used"] = true
+				_trigger_scare(blocking_plant, bpt)
+				e["bite_timer"] = 0.0
+				continue
 			# Bumorzech wybucha po petli, bo wybuch usuwa wrogow z tej listy.
 			if bpt["role"] == "bomb":
 				if not blocking_plant["used"]:
@@ -2064,6 +2340,7 @@ func _update_enemies(delta: float) -> void:
 			var slow_mult2: float = e["slow_factor"] if e["slow_timer"] > 0.0 else 1.0
 			if modes != null:
 				slow_mult2 *= modes.enemy_speed(e)
+			slow_mult2 *= _aura_slow_mult(e)
 			e["x"] -= e["speed"] * slow_mult2 * delta
 			e["node"].position.x = e["x"]
 			if e["x"] <= GRID_LEFT and not _mower_saves_row(e["row"]):
@@ -2215,6 +2492,8 @@ func _enemy_base_modulate(e: Dictionary) -> Color:
 		return FROZEN_COLOR
 	if e["burn_timer"] > 0.0:
 		return BURN_COLOR
+	if e.get("poison_timer", 0.0) > 0.0:
+		return POISON_COLOR
 	return Color(1, 1, 1)
 
 # Ognioroslinka: plonacy wrog traci HP rownomiernie przez caly czas palenia.
@@ -2343,6 +2622,9 @@ func _plant_ahead(e: Dictionary) -> Variant:
 	col = clamp(col, 0, COLS - 1)
 	var candidate = grid_occupancy[col][e["row"]]
 	if candidate != null and abs((GRID_LEFT + col * CELL) - e["x"]) < CELL:
+		# Jezyna (thorns) nie blokuje szkodnikow - przechodza przez nia.
+		if PLANT_TYPES[candidate["type_idx"]]["role"] == "thorns":
+			return null
 		return candidate
 	return null
 
@@ -2938,7 +3220,7 @@ func _update_health_bars(delta: float) -> void:
 
 func _make_sprite(texture_path: String, target_size: int) -> TextureRect:
 	var node := TextureRect.new()
-	node.texture = load(texture_path)
+	node.texture = PlantData.load_texture(texture_path)
 	# Kolejnosc ma znaczenie: expand_mode/stretch_mode musza byc ustawione
 	# PRZED size, inaczej Control chwilowo liczy minimalny rozmiar na
 	# podstawie natywnej rozdzielczosci tekstury i "zatrzaskuje" node na tym
@@ -2974,6 +3256,9 @@ func _random_belt_plant() -> int:
 	for i in range(PLANT_TYPES.size()):
 		var role: String = PLANT_TYPES[i]["role"]
 		if role == "generator" or (role == "vines" and junk_piles.is_empty()):
+			continue
+		# Rosliny sezonowe tylko w swoim miesiacu.
+		if PlantData.is_seasonal(i) and not GameState._deck_candidate_season(i):
 			continue
 		pool.append(i)
 	return pool.pick_random()
@@ -3053,24 +3338,25 @@ func _on_preview_pressed(i: int) -> void:
 
 # --- Wydarzenia: przygotowanie etapu ---
 func _setup_event() -> void:
-	match help_type:
-		"start_water":
-			water += HELP_START_WATER
-		"start_fertilizer":
-			fertilizer = 1
-		"shield":
-			shield_left = 1
-		"lantern":
-			lantern_pending = true
-			message_label.text = Lang.t("lantern_hint")
-		"belt_vines":
-			belt_items.append(_plant_index("vines"))
-		"belt_frost":
-			belt_items.append(_plant_index("freeze"))
-		"free_bomb":
-			_build_free_plant_button(_plant_index("bomb"))
-		"fog_blow":
-			_build_fog_blow_button()
+	for help_item in help_types:
+		match help_item:
+			"start_water":
+				water += HELP_START_WATER
+			"start_fertilizer":
+				fertilizer = 1
+			"shield":
+				shield_left = 1
+			"lantern":
+				lantern_pending = true
+				message_label.text = Lang.t("lantern_hint")
+			"belt_vines":
+				belt_items.append(_plant_index("vines"))
+			"belt_frost":
+				belt_items.append(_plant_index("freeze"))
+			"free_bomb":
+				_build_free_plant_button(_plant_index("bomb"))
+			"fog_blow":
+				_build_fog_blow_button()
 	if event_rules.get("darkness", false) or event_rules.get("fog", false):
 		_build_cover()
 	if event_rules.has("clean_piles"):
@@ -3078,7 +3364,7 @@ func _setup_event() -> void:
 			_spawn_junk_pile()
 		message_label.text = Lang.t("destroy_all_piles")
 	if event_rules.get("time_race", false):
-		race_total = _race_time() + (HELP_EXTRA_TIME if help_type == "extra_time" else 0.0)
+		race_total = _race_time() + (HELP_EXTRA_TIME if help_types.has("extra_time") else 0.0)
 		race_left = race_total
 		kills_label.visible = true
 	if event_rules.get("coin_hunt", false):
@@ -3206,9 +3492,14 @@ func _update_fog(delta: float) -> void:
 		fog_on = not fog_on
 		fog_phase_left = FOG_ON_TIME if fog_on else FOG_OFF_TIME
 
+# Rzad rozswietlony przez swietliki (Najkrotsza noc), -1 = brak.
+func modes_lit_row() -> int:
+	var row = modes.get("lit_row") if modes != null else null
+	return int(row) if row != null else -1
+
 func _is_covered(col: int, row: int, lit: Dictionary) -> bool:
 	if event_rules.get("darkness", false):
-		return row != lantern_row and not lit.has(_cell_key(col, row))
+		return row != lantern_row and modes_lit_row() != row and not lit.has(_cell_key(col, row))
 	return fog_on and fog_blow_left <= 0.0 and col >= FOG_FIRST_COL
 
 func _update_cover() -> void:
@@ -3685,6 +3976,12 @@ func _show_event_reward() -> void:
 	if stars > 0:
 		message_label.text = Lang.f("stars_got", [stars])
 	_show_rewards(reward, VIEWPORT_HEIGHT / 2.0 - 10)
+	# Wyzwanie sezonowe: etap 5 odblokowuje roslinke miesiaca.
+	if reward.get("plant", -1) >= 0:
+		var plant_label := _end_label(Lang.f("seasonal_plant_got", [PlantData.name_of(reward["plant"])]), 26, Color(1.0, 0.9, 0.4), VIEWPORT_HEIGHT / 2.0 + 90)
+		var plant_icon := UiIcons.plant_icon(reward["plant"], 64)
+		plant_icon.position = Vector2(VIEWPORT_WIDTH / 2.0 - 32, plant_label.position.y + 40)
+		add_child(plant_icon)
 
 # Rzad nagrod na ekranie konca gry: rubiny, roslimonety, ruchy i sadzonki.
 func _show_rewards(reward: Dictionary, y: float) -> void:

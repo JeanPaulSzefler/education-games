@@ -300,7 +300,7 @@ func _build_plant_node(plant_idx: int, x: float) -> void:
 	path_layer.add_child(frame)
 
 	var icon := TextureRect.new()
-	icon.texture = load(pt["texture"])
+	icon.texture = PlantData.load_texture(pt["texture"])
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.size = Vector2(PLANT_NODE_SIZE - 14, PLANT_NODE_SIZE - 14)
@@ -552,6 +552,13 @@ func _build_corner_buttons() -> void:
 	edu_btn.pressed.connect(func():
 		GameState.rotation_view = AddonData.KIND_EDU
 		_open_feature("education", "res://scenes/Rotation.tscn"))
+
+	# Wyzwanie sezonowe (od poziomu 10): ikona biezacego miesiaca i dni do jego konca.
+	GameState.refresh_seasonal()
+	var seasonal_btn := _feature_button("seasonal", Vector2(x + 560, bottom_y - 112), Lang.t("seasonal_challenge"), UiIcons.seasonal_icon("month_%d" % GameState.seasonal_current_month(), CORNER_BTN_SIZE - 16))
+	seasonal_btn.pressed.connect(func(): _open_feature("seasonal", "res://scenes/Seasonal.tscn"))
+	if not seasonal_btn.disabled:
+		_add_count_badge(seasonal_btn, SeasonalData.days_left())
 
 	# Gra z innym graczem: nad plakietka gracza (notatki 2026-11-03).
 	var mp_btn := _feature_button("multiplayer", Vector2(VIEWPORT_WIDTH - CORNER_MARGIN - CORNER_BTN_SIZE - 40, bottom_y - 112), Lang.t("multiplayer"), UiIcons.multiplayer_icon(CORNER_BTN_SIZE - 12))
@@ -885,7 +892,7 @@ func _show_game_info() -> void:
 
 	list.add_child(_popup_label(Lang.t("your_plants"), 24))
 	var unlocked := GameState.unlocked_plant_indices()
-	for p_idx in PlantData.unlock_order():
+	for p_idx in GameState.shown_plants():
 		if not unlocked.has(p_idx):
 			continue
 		var row := HBoxContainer.new()
@@ -910,9 +917,11 @@ func _show_game_info() -> void:
 # ulepszac mozna takze te, ktorych gracz jeszcze nie odblokowal.
 func _show_my_plants(selected := -1) -> void:
 	var panel := _open_popup(Vector2(1000, 620), Lang.t("my_plants"))
-	var per_row := 7
-	var cell := 116.0
-	var gap := 14.0
+	# Z roslina sezonowa jest ich 15, wiec 8 w rzedzie (nadal 2 rzedy).
+	var shown := GameState.shown_plants()
+	var per_row := 8 if shown.size() > 14 else 7
+	var cell := 104.0 if shown.size() > 14 else 116.0
+	var gap := 10.0 if shown.size() > 14 else 14.0
 	var start_x := (panel.size.x - (per_row * cell + (per_row - 1) * gap)) / 2.0
 
 	var desc := _popup_label(Lang.t("my_plants_hint"), 20)
@@ -926,7 +935,7 @@ func _show_my_plants(selected := -1) -> void:
 	UiIcons.wrap_label(desc, Vector2(panel.size.x - 80, 76))
 	panel.add_child(desc)
 
-	var order := PlantData.unlock_order()
+	var order := shown
 	for k in range(order.size()):
 		var p_idx: int = order[k]
 		var unlocked := GameState.is_plant_unlocked(p_idx)
@@ -1216,10 +1225,19 @@ func _build_upgrade_cards(flow: Control) -> void:
 func _build_help_cards(flow: Control) -> void:
 	var event := GameState.current_event()
 	if not event.is_empty():
-		var event_name := Lang.t("event_" + event["id"])
+		var event_name := EventData.title(event)
+		# Miks wydarzen: pomoc kazdego skladnika osobno (kupowana przed etapem lub tu).
+		for mix_help in event.get("helps", []):
+			var mix_id: String = mix_help["id"]
+			var mix_cost: int = mix_help["cost"]
+			var mix_card := _shop_card(flow, SHOP_HELP_COLOR, UiIcons.star(76), "", "%s: %s" % [Lang.t("event_" + mix_id), Lang.t("event_%s_help" % mix_id)])
+			if GameState.event_mix_prepaid.has(mix_id):
+				_shop_plain_button(mix_card, Lang.t("bought"), OK_BTN_COLOR, false)
+			else:
+				_shop_buy_button(mix_card, mix_cost, UiIcons.CURRENCY_COINS, GameState.plant_coins >= mix_cost, GameState.buy_event_help.bind(mix_id))
 		if event.has("help"):
 			var cost: int = event["help"]["cost"]
-			var card := _shop_card(flow, SHOP_HELP_COLOR, UiIcons.star(76), "", "%s: %s" % [event_name, Lang.t("event_%s_help" % event["id"])])
+			var card := _shop_card(flow, SHOP_HELP_COLOR, UiIcons.star(76), "", "%s: %s" % [event_name, EventData.help_text(event)])
 			if GameState.event_help_prepaid:
 				_shop_plain_button(card, Lang.t("bought"), OK_BTN_COLOR, false)
 			else:
@@ -1460,6 +1478,8 @@ func _show_event_switch() -> void:
 		[Lang.t("weekly_event"), EventData.ROTATION, "weekly"],
 		[Lang.t("addons"), AddonData.ADDONS, AddonData.KIND_ADDON],
 		[Lang.t("edu_games"), AddonData.EDU, AddonData.KIND_EDU],
+		# Wyzwanie sezonowe: wybor miesiaca (1-12), zeby dalo sie przetestowac wszystkie.
+		[Lang.t("seasonal_test"), range(1, 13).map(func(month): return {"month": month}), "seasonal"],
 	]
 	for section in sections:
 		list.add_child(_popup_label(section[0], 24))
@@ -1471,49 +1491,79 @@ func _show_event_switch() -> void:
 		list.add_child(flow)
 		var entries: Array = section[1]
 		var kind: String = section[2]
+		# Wymuszenie okresu miksowania (6.2): pare wybiera sie na ekranie miksowania.
+		if kind == "weekly":
+			var mix_btn := _popup_button(Lang.t("mix_title"), SHOP_HELP_COLOR, Vector2.ZERO, Vector2(320, 70))
+			mix_btn.custom_minimum_size = Vector2(320, 70)
+			mix_btn.add_theme_font_size_override("font_size", 20)
+			mix_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+			mix_btn.disabled = GameState.mix_needs_choice()
+			mix_btn.pressed.connect(func(): _show_progress_choice("mix", 0))
+			flow.add_child(mix_btn)
 		for i in range(entries.size()):
 			var entry: Dictionary = entries[i]
-			var title := Lang.t("event_" + entry["id"]) if kind == "weekly" else AddonData.title(entry)
+			var title := SeasonalData.month_name(entry["month"]) if kind == "seasonal" else (Lang.t("event_" + entry["id"]) if kind == "weekly" else AddonData.title(entry))
 			var btn := _popup_button(title, CORNER_BTN_COLOR, Vector2.ZERO, Vector2(320, 70))
 			btn.custom_minimum_size = Vector2(320, 70)
 			btn.add_theme_font_size_override("font_size", 20)
 			btn.mouse_filter = Control.MOUSE_FILTER_PASS
 			var idx := i
-			if kind == "weekly":
-				btn.disabled = i == GameState.event_index and not GameState.current_event().is_empty()
-				btn.pressed.connect(func(): _show_progress_choice(idx))
+			if kind == "seasonal":
+				btn.disabled = entry["month"] == GameState.seasonal_current_month()
+			elif kind == "weekly":
+				btn.disabled = i == GameState.event_index and not GameState.current_event().is_empty() and not GameState.event_mix_period
 			else:
 				btn.disabled = int(GameState.rotations.get(kind, {}).get("index", 0)) == i
-				btn.pressed.connect(func():
-					GameState.switch_rotation(kind, idx)
-					GameState.rotation_view = kind
-					get_tree().change_scene_to_file("res://scenes/Rotation.tscn"))
+			if kind == "seasonal":
+				idx = entry["month"]
+			btn.pressed.connect(func(): _show_progress_choice(kind, idx))
 			flow.add_child(btn)
 
-# Postepy obecnego wydarzenia: gracz decyduje, czy maja zostac na pozniej.
-func _show_progress_choice(event_idx: int) -> void:
-	var current := GameState.current_event()
-	if current.is_empty():
-		_finish_event_switch(event_idx, false)
-		return
+# Postepy obecnego wydarzenia, dodatku albo gry edukacyjnej: gracz decyduje, czy maja
+# zostac na pozniej (kind: "weekly", "mix", AddonData.KIND_ADDON albo KIND_EDU).
+func _show_progress_choice(kind: String, idx: int) -> void:
+	var question_text := ""
+	if kind == "weekly" or kind == "mix":
+		var current := GameState.current_event()
+		if current.is_empty():
+			_finish_switch(kind, idx, false)
+			return
+		question_text = Lang.f("keep_progress_question", [EventData.title(current)])
+	elif kind == "seasonal":
+		question_text = Lang.f("keep_progress_question_other", [SeasonalData.month_name(GameState.seasonal_current_month())])
+	else:
+		question_text = Lang.f("keep_progress_question_other", [AddonData.title(GameState.rotation_entry(kind))])
 	var panel := _open_popup(Vector2(680, 340), "", false)
-	var question := _popup_label(Lang.f("keep_progress_question", [Lang.t("event_" + current["id"])]), 28)
+	var question := _popup_label(question_text, 28)
 	question.position = Vector2(40, 40)
 	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UiIcons.wrap_label(question, Vector2(panel.size.x - 80, 130))
 	panel.add_child(question)
 
 	var drop_btn := _popup_button(Lang.t("dont_save"), DELETE_BTN_COLOR, Vector2(50, 220), Vector2(270, 80))
-	drop_btn.pressed.connect(func(): _finish_event_switch(event_idx, false))
+	drop_btn.pressed.connect(func(): _finish_switch(kind, idx, false))
 	panel.add_child(drop_btn)
 
 	var keep_btn := _popup_button(Lang.t("save"), OK_BTN_COLOR, Vector2(panel.size.x - 320, 220), Vector2(270, 80))
-	keep_btn.pressed.connect(func(): _finish_event_switch(event_idx, true))
+	keep_btn.pressed.connect(func(): _finish_switch(kind, idx, true))
 	panel.add_child(keep_btn)
 
-func _finish_event_switch(event_idx: int, keep_progress: bool) -> void:
-	GameState.switch_event(event_idx, keep_progress)
-	get_tree().change_scene_to_file("res://scenes/Events.tscn")
+# Przelacza wybrany wpis (nowy dostaje pelny okres swojego rodzaju) i otwiera jego ekran.
+func _finish_switch(kind: String, idx: int, keep_progress: bool) -> void:
+	match kind:
+		"weekly":
+			GameState.switch_event(idx, keep_progress)
+			get_tree().change_scene_to_file("res://scenes/Events.tscn")
+		"mix":
+			GameState.switch_to_mix(keep_progress)
+			get_tree().change_scene_to_file("res://scenes/Events.tscn")
+		"seasonal":
+			GameState.switch_seasonal_month(idx, keep_progress)
+			get_tree().change_scene_to_file("res://scenes/Seasonal.tscn")
+		_:
+			GameState.switch_rotation(kind, idx, keep_progress)
+			GameState.rotation_view = kind
+			get_tree().change_scene_to_file("res://scenes/Rotation.tscn")
 
 func _show_net_notice() -> void:
 	var panel := _open_popup(Vector2(640, 220), Lang.t("multiplayer"))

@@ -18,6 +18,8 @@ const POPUP_BG_COLOR := Color(0.95, 0.93, 0.85)
 const POPUP_TEXT_COLOR := Color(0.15, 0.12, 0.1)
 
 var popup: Control
+# Okres miksowania, dla ktorego ekran wyboru pary otworzyl sie sam (potem jest przycisk).
+static var prompted_period := -1
 
 func _ready() -> void:
 	GameState.clear_event_game()
@@ -39,18 +41,54 @@ func _ready() -> void:
 
 	var event := GameState.current_event()
 	if event.is_empty():
+		# Miksowanie bez wybranej pary: pierwsze wejscie w okresie otwiera ekran wyboru,
+		# potem jest przycisk (wybor mozna zrobic przy kazdym wejsciu).
+		if GameState.mix_needs_choice():
+			if prompted_period != GameState.event_started:
+				prompted_period = GameState.event_started
+				get_tree().change_scene_to_file("res://scenes/Mixing.tscn")
+				return
+			_build_mix_waiting()
+			return
 		add_child(_label(Lang.t("weekly_event"), 44, Vector2(0, 40)))
 		add_child(_label(Lang.t("event_soon"), 26, Vector2(0, 300)))
 		return
 
-	add_child(_label(Lang.t("event_" + event["id"]), 44, Vector2(0, 30)))
-	var description := _label(Lang.t("event_%s_desc" % event["id"]), 22, Vector2(120, 96))
-	UiIcons.wrap_label(description, Vector2(VIEWPORT_WIDTH - 240, 70))
+	var is_mix: bool = event.get("mix", false) or GameState.event_mix_period
+	if is_mix:
+		var caption := _label(Lang.t("mix_title"), 20, Vector2(0, 6))
+		caption.add_theme_color_override("font_color", Color(1.0, 0.9, 0.5))
+		add_child(caption)
+	add_child(_label(EventData.title(event), 38 if event.has("mix_ids") else 44, Vector2(0, 28)))
+	var description := _label(EventData.description(event), 16 if event.has("mix_ids") else 22, Vector2(120, 88 if event.has("mix_ids") else 96))
+	UiIcons.wrap_label(description, Vector2(VIEWPORT_WIDTH - 240, 90 if event.has("mix_ids") else 70))
 	add_child(description)
 	add_child(_label(_time_left_text(), 22, Vector2(0, 182)))
+	add_child(_label(_next_period_text(), 18, Vector2(0, 556)))
 	if event.get("coin_hunt", false):
 		add_child(_label(_hunt_progress_text(), 24, Vector2(0, 226)))
 	_build_stages(event)
+
+# Miksowanie czeka na wybor: nazwa, czas do konca i przycisk wyboru pary.
+func _build_mix_waiting() -> void:
+	add_child(_label(Lang.t("mix_title"), 44, Vector2(0, 40)))
+	var info := _label(Lang.t("mix_choose_info"), 24, Vector2(120, 140))
+	UiIcons.wrap_label(info, Vector2(VIEWPORT_WIDTH - 240, 90))
+	add_child(info)
+	add_child(_label(_time_left_text(), 22, Vector2(0, 250)))
+	var icon: Control = UiIcons.file_icon("mixing", 120)
+	if icon == null:
+		icon = UiIcons.star(120)
+	icon.position = Vector2((VIEWPORT_WIDTH - 120) / 2.0, 300)
+	add_child(icon)
+	var choose_btn := _button(Lang.t("mix_choose_pair"), OK_BTN_COLOR, Vector2((VIEWPORT_WIDTH - 360) / 2.0, 450), Vector2(360, 80))
+	choose_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/Mixing.tscn"))
+	add_child(choose_btn)
+	add_child(_label(_next_period_text(), 18, Vector2(0, 556)))
+
+# Co bedzie po tym okresie: miksowanie czy zwykle wydarzenie.
+func _next_period_text() -> String:
+	return Lang.t("event_next_mix") if GameState.next_period_is_mix() else Lang.t("event_next_plain")
 
 func _label(text: String, font_size: int, pos: Vector2) -> Label:
 	var label := Label.new()
@@ -136,6 +174,12 @@ func event_stars(stage: int) -> int:
 
 # Gdy wydarzenie ma pomoc, gracz wybiera przed etapem, czy ja kupic.
 func _on_stage_pressed(event: Dictionary, stage: int) -> void:
+	if event.get("mix", false):
+		if event.get("helps", []).is_empty():
+			_start_stage(event, stage, false)
+		else:
+			_show_mix_help_popup(event, stage)
+		return
 	if not event.has("help"):
 		_start_stage(event, stage, false)
 		return
@@ -157,7 +201,7 @@ func _on_stage_pressed(event: Dictionary, stage: int) -> void:
 	panel.add_theme_stylebox_override("panel", sb)
 	popup.add_child(panel)
 
-	var question := _label(Lang.f("help_for_stage", [Lang.t("event_%s_help" % event["id"])]), 26, Vector2(20, 40))
+	var question := _label(Lang.f("help_for_stage", [EventData.help_text(event)]), 26, Vector2(20, 40))
 	UiIcons.wrap_label(question, Vector2(panel.size.x - 40, 90))
 	question.add_theme_color_override("font_color", POPUP_TEXT_COLOR)
 	panel.add_child(question)
@@ -178,10 +222,74 @@ func _on_stage_pressed(event: Dictionary, stage: int) -> void:
 
 # Sadzenie z tasmy i Zagadka obronna (gotowa talia) od razu ida na plansze, a standardowe
 # przez wybor talii.
-func _start_stage(event: Dictionary, stage: int, with_help: bool) -> void:
+func _start_stage(event: Dictionary, stage: int, with_help: bool, mix_help_ids: Array = []) -> void:
 	# Wydarzenie moglo sie skonczyc przy otwartym ekranie: pokaz aktualne.
-	if not GameState.start_event_game(stage, with_help):
+	if not GameState.start_event_game(stage, with_help, mix_help_ids):
 		get_tree().reload_current_scene()
 		return
 	var scene := "res://scenes/Main.tscn" if ["belt", "puzzle"].has(event["planting"]) else "res://scenes/PlantSelect.tscn"
 	get_tree().change_scene_to_file(scene)
+
+# Miks: pomoc kazdego skladnika zaznacza sie osobno (kupiona wczesniej jest od razu
+# zaznaczona), a przycisk "Zagraj" startuje etap z zaznaczonymi.
+func _show_mix_help_popup(event: Dictionary, stage: int) -> void:
+	popup = Control.new()
+	popup.size = Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
+	add_child(popup)
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.6)
+	shade.size = popup.size
+	popup.add_child(shade)
+
+	var panel := Panel.new()
+	panel.size = Vector2(800, 420)
+	panel.position = (popup.size - panel.size) / 2.0
+	var sb := UiIcons.round_style(POPUP_BG_COLOR, 18)
+	sb.set_border_width_all(5)
+	sb.border_color = Color(0.25, 0.2, 0.15)
+	panel.add_theme_stylebox_override("panel", sb)
+	popup.add_child(panel)
+
+	var question := _label(Lang.t("mix_help_question"), 26, Vector2(20, 24))
+	UiIcons.wrap_label(question, Vector2(panel.size.x - 40, 40))
+	question.add_theme_color_override("font_color", POPUP_TEXT_COLOR)
+	panel.add_child(question)
+
+	var chosen: Array = []
+	for help in event["helps"]:
+		if GameState.event_mix_prepaid.has(help["id"]):
+			chosen.append(help["id"])
+	var play_btn := _button(Lang.t("play_excl"), OK_BTN_COLOR, Vector2(250, 330), Vector2(300, 70))
+	var refresh := func() -> void:
+		var due := 0
+		for help in event["helps"]:
+			if chosen.has(help["id"]) and not GameState.event_mix_prepaid.has(help["id"]):
+				due += int(help["cost"])
+		play_btn.disabled = due > GameState.plant_coins
+	for i in range(event["helps"].size()):
+		var help: Dictionary = event["helps"][i]
+		var help_id: String = help["id"]
+		var btn := _button("", HELP_BTN_COLOR, Vector2(30 + i * 380, 90), Vector2(360, 210))
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.focus_mode = Control.FOCUS_NONE
+		var caption := "%s: %s" % [Lang.t("event_" + help_id), Lang.t("event_%s_help" % help_id)]
+		var prepaid: bool = GameState.event_mix_prepaid.has(help_id)
+		var style := func() -> void:
+			UiIcons.style_button(btn, OK_BTN_COLOR if chosen.has(help_id) else HELP_BTN_COLOR, 16)
+		if prepaid:
+			btn.text = caption + "\n" + Lang.t("bought")
+		else:
+			UiIcons.price_button(btn, caption, help["cost"], UiIcons.CURRENCY_COINS, 20, 30.0, true)
+		style.call()
+		btn.add_theme_font_size_override("font_size", 20)
+		btn.pressed.connect(func():
+			if chosen.has(help_id):
+				chosen.erase(help_id)
+			else:
+				chosen.append(help_id)
+			style.call()
+			refresh.call())
+		panel.add_child(btn)
+	play_btn.pressed.connect(func(): _start_stage(event, stage, not chosen.is_empty(), chosen.duplicate()))
+	panel.add_child(play_btn)
+	refresh.call()

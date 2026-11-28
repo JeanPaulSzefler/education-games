@@ -247,9 +247,12 @@ const BINGO_CARD_RUBIES := 5
 const ALBUM_PAGE_SIZE := 8
 const ALBUM_PAGE_RUBIES := 5
 
+	# Rosliny sezonowe nie sa w albumie (znikaja z koncem miesiaca; strony zostaja jak byly).
 static func album_stickers() -> Array:
 	var result := []
 	for i in range(PlantData.TYPES.size()):
+		if PlantData.is_seasonal(i):
+			continue
 		result.append("p%d" % i)
 	for i in range(4):
 		result.append("e%d" % i)

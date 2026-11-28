@@ -152,7 +152,7 @@ func _show_create_form() -> void:
 	var icon_styles := {}
 	var x := 150.0
 	for p_idx in range(PlantData.TYPES.size()):
-		if PlantData.TYPES[p_idx].get("unlock_level", 1) > 1:
+		if PlantData.TYPES[p_idx].get("unlock_level", 1) > 1 or PlantData.is_seasonal(p_idx):
 			continue
 		var btn := Button.new()
 		btn.position = Vector2(x, 190)

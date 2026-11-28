@@ -180,6 +180,40 @@ var event_swap_credits := 0
 var shared_gift_credits := 0
 # Kod testowy: zapisane postepy wydarzen, id wydarzenia -> postepy.
 var event_saved_progress: Dictionary = {}
+# Kod testowy: zapisane postepy dodatkow i gier edukacyjnych, rodzaj -> id wpisu -> postepy.
+var rotation_saved_progress: Dictionary = {}
+
+# Wyzwanie sezonowe (5.1): seasonal_month = rok*12+miesiac, dla ktorego sa seasonal_stages
+# (ukonczone etapy); seasonal_unlocked: String(indeks rosliny) -> rok*12+miesiac, do ktorego
+# roslina jest dostepna. seasonal_forced: miesiac wybrany kodem testowym (0 = kalendarz),
+# seasonal_saved_progress: String(miesiac 1-12) -> zapisane postepy (kod testowy).
+var seasonal_month := 0
+var seasonal_stages: Array = []
+var seasonal_unlocked: Dictionary = {}
+var seasonal_forced := 0
+var seasonal_saved_progress: Dictionary = {}
+
+# Miksowanie wydarzen (6.1, 6.2). event_mix_period: biezacy okres (5 dni) to miksowanie,
+# a wybrane id (1 albo 2) sa w mix_choice; pusta mix_choice = gracz jeszcze nie wybral.
+# event_pass_done: przeszedl wszystkie wydarzenia (potem cykl 3 miksy + 1 zwykle wg
+# event_cycle_pos 0-3). event_periods_since_mix: zwykle okresy od ostatniego miksu w
+# pierwszym przejsciu. mix_history: zagrane pary ("a+b"). event_last_played: id -> numer
+# okresu (najdawniej grane wydarzenie wraca w cyklu). event_mix_prepaid: id skladnikow
+# miksu z kupiona pomoca.
+var event_mix_period := false
+var event_pass_done := false
+var event_periods_since_mix := 0
+var event_cycle_pos := 0
+var mix_choice: Array = []
+var mix_history: Array = []
+var event_last_played: Dictionary = {}
+var event_serial := 0
+var event_mix_prepaid: Array = []
+# Pomoce wybrane na ten etap miksu (typy), przekazane do main.gd.
+var event_help_types: Array = []
+var _mix_cache: Dictionary = {}
+# Przesuniecie zegara (sekundy) do testow harmonogramu; w grze zawsze 0.
+var time_offset := 0
 
 # Rotacje dodatkow i gier edukacyjnych (AddonData): rodzaj -> {"index", "started",
 # "stages", "stars", "replays", "data"}. "data" trzyma stan mini-gier i wydarzen
@@ -287,6 +321,22 @@ func _reset_progress() -> void:
 	event_level = {}
 	event_help_active = false
 	event_saved_progress = {}
+	rotation_saved_progress = {}
+	seasonal_month = 0
+	seasonal_stages = []
+	seasonal_unlocked = {}
+	seasonal_forced = 0
+	seasonal_saved_progress = {}
+	event_mix_period = false
+	event_pass_done = false
+	event_periods_since_mix = 0
+	event_cycle_pos = 0
+	mix_choice = []
+	mix_history = []
+	event_last_played = {}
+	event_serial = 0
+	event_help_types = []
+	_mix_cache = {}
 	_reset_event_progress()
 	claimed_plants = []
 	unlocked_icons = []
@@ -368,7 +418,7 @@ func create_profile(raw_name: String, icon_idx: int) -> bool:
 	var id := str(next_profile_id)
 	next_profile_id += 1
 	# Nowe konto ma tylko rosliny startowe, wiec tylko takie moga byc ikona.
-	var icon := icon_idx if PlantData.TYPES[icon_idx].get("unlock_level", 1) <= 1 else 0
+	var icon := icon_idx if PlantData.TYPES[icon_idx].get("unlock_level", 1) <= 1 and not PlantData.is_seasonal(icon_idx) else 0
 	profiles.append({"id": id, "name": _clean_name(raw_name), "icon": icon})
 	save_profiles()
 	select_profile(id)
@@ -417,34 +467,186 @@ func current_level() -> Dictionary:
 	return team_level if not team_level.is_empty() else LevelData.LEVELS[current_level_index]
 
 func _now() -> int:
-	return int(Time.get_unix_time_from_system())
+	return int(Time.get_unix_time_from_system()) + time_offset
 
 # --- Wydarzenie czasowe ---
-# Po uplywie EventData.DURATION_DAYS (5 dni) wydarzenie znika z postepami, a startuje nastepne. Gdy
-# nastepnego jeszcze nie ma, indeks na nie czeka - pojawi sie po dopisaniu do
-# EventData.ROTATION w aktualizacji gry.
+# Po uplywie EventData.DURATION_DAYS (5 dni) okres sie konczy (postepy znikaja), a
+# startuje nastepny: zwykle wydarzenie albo miksowanie (6.1). Pierwsze przejscie: kolejne
+# wydarzenia z ROTATION, co EventData.MIX_EVERY-ty okres to miksowanie wydarzen juz
+# granych. Po przejsciu wszystkich: cykl MIX_CYCLE_MIXES miksow i 1 zwykle wydarzenie
+# (najdawniej grane).
 func refresh_event() -> void:
 	var changed := false
 	if event_started > 0 and _now() - event_started >= EventData.DURATION_DAYS * 86400:
-		event_index += 1
+		_end_event_period()
 		event_started = 0
 		_reset_event_progress()
 		changed = true
-	if event_started == 0 and event_index < EventData.ROTATION.size():
-		event_started = _now()
+	if event_started == 0:
+		_begin_event_period()
 		changed = true
 	if changed:
 		save_progress()
 
+# Koniec okresu: przesuwa liczniki harmonogramu.
+func _end_event_period() -> void:
+	if event_pass_done:
+		event_cycle_pos = (event_cycle_pos + 1) % (EventData.MIX_CYCLE_MIXES + 1)
+	elif event_mix_period:
+		event_periods_since_mix = 0
+	else:
+		event_index += 1
+		event_periods_since_mix += 1
+		if event_index >= EventData.ROTATION.size():
+			event_pass_done = true
+			event_cycle_pos = 0
+
+# Poczatek nowego okresu: ustala, czy to miksowanie, i oznacza wydarzenie jako grane.
+func _begin_event_period() -> void:
+	event_started = _now()
+	event_mix_period = false
+	mix_choice = []
+	event_mix_prepaid = []
+	if event_index >= EventData.ROTATION.size():
+		event_pass_done = true
+	if event_pass_done:
+		if event_cycle_pos < EventData.MIX_CYCLE_MIXES:
+			event_mix_period = true
+		else:
+			event_index = _least_recent_event()
+	elif event_periods_since_mix >= EventData.MIX_EVERY and event_index >= 2:
+		event_mix_period = true
+	if not event_mix_period:
+		_mark_event_played(EventData.ROTATION[event_index]["id"])
+
+func _mark_event_played(event_id: String) -> void:
+	event_serial += 1
+	event_last_played[event_id] = event_serial
+
+# Indeks wydarzenia granego najdawniej (nigdy nie grane = najdawniej; remis: nizszy indeks).
+func _least_recent_event() -> int:
+	var best := 0
+	var best_serial := 1 << 60
+	for i in range(EventData.ROTATION.size()):
+		var serial := int(event_last_played.get(EventData.ROTATION[i]["id"], -1))
+		if serial < best_serial:
+			best_serial = serial
+			best = i
+	return best
+
 func current_event() -> Dictionary:
-	if event_started == 0 or event_index >= EventData.ROTATION.size():
+	if event_started == 0:
+		return {}
+	if event_mix_period:
+		return _mix_rules()
+	if event_index >= EventData.ROTATION.size():
 		return {}
 	return EventData.ROTATION[event_index]
 
 func event_seconds_left() -> int:
 	return max(0, EventData.DURATION_DAYS * 86400 - (_now() - event_started))
 
+# --- Miksowanie: wybor pary i zasady ---
+# Zasady wybranej pary (MixRules.merged), pojedynczego wydarzenia albo pusty slownik.
+func _mix_rules() -> Dictionary:
+	if mix_choice.size() == 1:
+		return EventData.rules_of(str(mix_choice[0]))
+	if mix_choice.size() != 2:
+		return {}
+	var key := MixRules.pair_key(str(mix_choice[0]), str(mix_choice[1]))
+	if not _mix_cache.has(key):
+		_mix_cache[key] = MixRules.merged(str(mix_choice[0]), str(mix_choice[1]))
+	return _mix_cache[key]
+
+# Czy trwa miksowanie, w ktorym gracz jeszcze nie wybral pary.
+func mix_needs_choice() -> bool:
+	return event_started > 0 and event_mix_period and mix_choice.is_empty()
+
+# Wydarzenia dostepne w miksowaniu: te, ktore juz byly (w pierwszym przejsciu indeks
+# mniejszy od biezacego), a po przejsciu wszystkie. Gdy zbyt malo (kod testowy) - wszystkie.
+func mix_pool() -> Array:
+	var ids := []
+	var limit: int = EventData.ROTATION.size() if event_pass_done else event_index
+	for i in range(limit):
+		ids.append(EventData.ROTATION[i]["id"])
+	if ids.size() < 2:
+		ids = []
+		for entry in EventData.ROTATION:
+			ids.append(entry["id"])
+	return ids
+
+func is_mix_pair_played(a: String, b: String) -> bool:
+	return mix_history.has(MixRules.pair_key(a, b))
+
+# Zgodne pary z puli, ktorych gracz jeszcze nie gral.
+func mix_unplayed_pairs() -> Array:
+	var result := []
+	for pair in MixRules.compatible_pairs(mix_pool()):
+		if not is_mix_pair_played(pair[0], pair[1]):
+			result.append(pair)
+	return result
+
+# Gdy wszystkie zgodne pary z puli byly grane: wolno wybrac dowolna pare albo jedno wydarzenie.
+func mix_free_choice() -> bool:
+	return mix_unplayed_pairs().is_empty()
+
+# Czy pare wolno teraz wybrac: zgodna, a zagrana tylko po wyczerpaniu zgodnych par
+# (albo gdy kod testowy zachowal jej postep).
+func mix_pair_allowed(a: String, b: String) -> bool:
+	if not MixRules.compatible(a, b):
+		return false
+	if not is_mix_pair_played(a, b) or mix_free_choice():
+		return true
+	return event_saved_progress.has(MixRules.mix_id(a, b))
+
+# Zatwierdza wybor (1 albo 2 id) w miksowaniu; false, gdy wybor niedozwolony.
+func choose_mix(ids: Array) -> bool:
+	if not mix_needs_choice() or ids.is_empty() or ids.size() > 2:
+		return false
+	var pool := mix_pool()
+	for id in ids:
+		if not pool.has(id):
+			return false
+	if ids.size() == 1:
+		if not mix_free_choice():
+			return false
+	elif not mix_pair_allowed(ids[0], ids[1]):
+		return false
+	ids.sort_custom(func(x, y): return EventData.index_of(x) < EventData.index_of(y))
+	mix_choice = ids.duplicate()
+	for id in ids:
+		_mark_event_played(id)
+	if ids.size() == 2:
+		var key := MixRules.pair_key(ids[0], ids[1])
+		if not mix_history.has(key):
+			mix_history.append(key)
+		var mix_id := MixRules.mix_id(ids[0], ids[1])
+		if event_saved_progress.has(mix_id):
+			_restore_event_progress(event_saved_progress[mix_id])
+			event_saved_progress.erase(mix_id)
+	save_progress()
+	return true
+
+# Pomoc skladnika miksu o danym id ({"id","type","cost"}); pusta, gdy nie ma.
+func mix_help_of(event: Dictionary, component_id: String) -> Dictionary:
+	for help in event.get("helps", []):
+		if help["id"] == component_id:
+			return help
+	return {}
+
+# Czy okres po biezacym bedzie miksowaniem (do napisu na ekranie wydarzenia).
+func next_period_is_mix() -> bool:
+	if event_pass_done:
+		return (event_cycle_pos + 1) % (EventData.MIX_CYCLE_MIXES + 1) < EventData.MIX_CYCLE_MIXES
+	if event_mix_period:
+		return false
+	var next_index := event_index + 1
+	if next_index >= EventData.ROTATION.size():
+		return true
+	return event_periods_since_mix + 1 >= EventData.MIX_EVERY and next_index >= 2
+
 func _reset_event_progress() -> void:
+	event_mix_prepaid = []
 	event_completed_stages = []
 	event_stars = {}
 	event_hunt_coins = 0
@@ -485,23 +687,42 @@ func try_test_code(code: String) -> bool:
 # Przechodzi na wybrane wydarzenie, ktore startuje z pelnym czasem (5 dni). Postepy
 # obecnego mozna zachowac na powrot do niego; bez zachowania przepadaja.
 func switch_event(event_idx: int, keep_progress: bool) -> void:
-	var current := current_event()
-	if not current.is_empty():
-		if keep_progress:
-			event_saved_progress[current["id"]] = _event_progress()
-		else:
-			event_saved_progress.erase(current["id"])
+	_stash_current_event(keep_progress)
 	event_index = event_idx
 	event_started = _now()
+	event_mix_period = false
+	mix_choice = []
 	_reset_event_progress()
 	var event_id: String = EventData.ROTATION[event_idx]["id"]
+	_mark_event_played(event_id)
 	if event_saved_progress.has(event_id):
 		_restore_event_progress(event_saved_progress[event_id])
 		event_saved_progress.erase(event_id)
 	save_progress()
 
+# Kod testowy: wymusza okres miksowania (pelne 5 dni); pare wybiera gracz na ekranie
+# miksowania, a zachowane wczesniej postepy tej pary wracaja przy wyborze.
+func switch_to_mix(keep_progress: bool) -> void:
+	_stash_current_event(keep_progress)
+	event_started = _now()
+	event_mix_period = true
+	mix_choice = []
+	_reset_event_progress()
+	save_progress()
+
+# Kod testowy: postepy biezacego wydarzenia (albo miksu) na pozniej albo do kosza.
+func _stash_current_event(keep_progress: bool) -> void:
+	var current := current_event()
+	if current.is_empty():
+		return
+	if keep_progress:
+		event_saved_progress[current["id"]] = _event_progress()
+	else:
+		event_saved_progress.erase(current["id"])
+
 func _event_progress() -> Dictionary:
 	return {
+		"mix_prepaid": event_mix_prepaid,
 		"completed_stages": event_completed_stages,
 		"stars": event_stars,
 		"hunt_coins": event_hunt_coins,
@@ -517,6 +738,9 @@ func _event_progress() -> Dictionary:
 	}
 
 func _restore_event_progress(saved: Dictionary) -> void:
+	event_mix_prepaid = []
+	for id in saved.get("mix_prepaid", []):
+		event_mix_prepaid.append(str(id))
 	event_help_prepaid = bool(saved.get("help_prepaid", false))
 	event_swap_credits = _loaded_int(saved, "swap_credits")
 	shared_gift_credits = _loaded_int(saved, "gift_credits")
@@ -541,13 +765,35 @@ func is_event_stage_open(stage: int) -> bool:
 
 # Przygotowuje etap. Pomoc pobiera roslimonety; bez nich etap nie startuje. Nie
 # startuje tez, gdy wydarzenie wlasnie sie skonczylo (zwraca false).
-func start_event_game(stage: int, with_help := false) -> bool:
+func start_event_game(stage: int, with_help := false, mix_help_ids: Array = []) -> bool:
 	var event_before := current_event()
 	refresh_event()
 	var event := current_event()
 	if event.is_empty() or event["id"] != event_before.get("id"):
 		return false
-	if with_help:
+	event_help_types = []
+	if event.get("mix", false):
+		# Miks: kazdy zaznaczony skladnik ma swoja pomoc (kupiona wczesniej albo teraz).
+		var due := 0
+		for help_id in mix_help_ids:
+			var help := mix_help_of(event, str(help_id))
+			if help.is_empty():
+				continue
+			if not event_mix_prepaid.has(help_id):
+				due += int(help["cost"])
+		if due > plant_coins:
+			return false
+		for help_id in mix_help_ids:
+			var help := mix_help_of(event, str(help_id))
+			if help.is_empty():
+				continue
+			if event_mix_prepaid.has(help_id):
+				event_mix_prepaid.erase(help_id)
+			event_help_types.append(help["type"])
+		plant_coins -= due
+		with_help = not event_help_types.is_empty()
+		save_progress()
+	elif with_help:
 		if event_help_prepaid:
 			event_help_prepaid = false
 			save_progress()
@@ -556,7 +802,7 @@ func start_event_game(stage: int, with_help := false) -> bool:
 	event_help_active = with_help
 	event_stage = stage
 	play_kind = "weekly"
-	current_level_index = EventData.STAGES[stage]["level_idx"]
+	current_level_index = EventData.level_idx(event, stage)
 	current_loadout = []
 	event_level = LevelData.event_level(event, stage, "event_" + event["id"])
 	if event.get("single_plant", false):
@@ -575,13 +821,27 @@ func playing_event() -> Dictionary:
 		return {}
 	if play_kind == "weekly":
 		return current_event()
+	if play_kind == "seasonal":
+		return SeasonalData.rules(SeasonalData.month_of(seasonal_month))
 	return rotation_entry(play_kind)
 
+# Czy na ten etap wybrana jest pomoc danego typu (pojedyncze wydarzenie albo skladnik miksu).
+func has_event_help(help_type: String) -> bool:
+	if not event_help_active:
+		return false
+	if event_help_types.has(help_type):
+		return true
+	return playing_event().get("help", {}).get("type", "") == help_type
+
 func playing_seconds_left() -> int:
+	if play_kind == "seasonal":
+		return 0 if seasonal_month != seasonal_ym() else 1
 	return event_seconds_left() if play_kind == "weekly" else rotation_seconds_left(play_kind)
 
 # Ekran, na ktory wraca gracz z etapu.
 func play_screen() -> String:
+	if play_kind == "seasonal":
+		return "res://scenes/Seasonal.tscn"
 	return "res://scenes/Events.tscn" if play_kind == "weekly" else "res://scenes/Rotation.tscn"
 
 # --- Rotacje dodatkow i gier edukacyjnych ---
@@ -590,18 +850,25 @@ var rotation_view := AddonData.KIND_ADDON
 
 func _rotation(kind: String) -> Dictionary:
 	if not rotations.has(kind):
-		rotations[kind] = {"index": 0, "id": "", "started": 0, "stages": [], "stars": {}, "replays": 0, "data": {}}
+		rotations[kind] = {"index": 0, "id": "", "started": 0, "stages": [], "stars": {}, "replays": 0, "data": {},
+			"pass_done": false, "after": 0, "choose_pending": false, "recent": [], "choice": ""}
 	return rotations[kind]
 
 # Po uplywie czasu wpisu (AddonData.duration_days: dodatki 7 dni, gry edukacyjne 5)
-# przychodzi nastepny, a po ostatnim rotacja wraca do poczatku.
+# przychodzi nastepny. Gry edukacyjne po ostatnim wracaja do poczatku. Dodatki (6.4)
+# po pierwszym przejsciu wszystkich ida na zmiane: wybor gracza (choose_pending, do
+# tego czasu gra sie wylosowany) i losowanie bez powtorzenia ostatnich 3.
 func refresh_rotation(kind: String) -> void:
 	var rot := _rotation(kind)
 	var changed := false
 	var length := AddonData.duration_days(kind) * 86400
 	if rot["started"] > 0 and _now() - rot["started"] >= length:
 		var passed := int((_now() - rot["started"]) / length)
-		rot["index"] = (rot["index"] + passed) % AddonData.entries(kind).size()
+		if kind == AddonData.KIND_ADDON:
+			for step in range(mini(passed, ADDON_MAX_STEPS)):
+				_advance_addon_rotation(rot)
+		else:
+			rot["index"] = (rot["index"] + passed) % AddonData.entries(kind).size()
 		rot["started"] += passed * length
 		_reset_rotation_progress(rot)
 		changed = true
@@ -620,6 +887,68 @@ func _reset_rotation_progress(rot: Dictionary) -> void:
 	rot["stars"] = {}
 	rot["replays"] = 0
 	rot["data"] = {}
+
+# Ile okresow naraz nadrabia sie po dlugiej przerwie (zabezpieczenie petli).
+const ADDON_MAX_STEPS := 200
+const ADDON_RECENT_KEPT := 3
+
+# Nastepny okres dodatkow: kolejny po kolei, a po pierwszym przejsciu na zmiane
+# "wybor gracza" (parzyste okresy po przejsciu) i "losowanie".
+func _advance_addon_rotation(rot: Dictionary) -> void:
+	var size := AddonData.ADDONS.size()
+	_remember_recent_addon(rot, str(AddonData.ADDONS[int(rot["index"]) % size]["id"]))
+	if not rot.get("pass_done", false):
+		if int(rot["index"]) + 1 < size:
+			rot["index"] = int(rot["index"]) + 1
+			return
+		rot["pass_done"] = true
+		rot["after"] = 0
+	else:
+		rot["after"] = int(rot.get("after", 0)) + 1
+	rot["choose_pending"] = int(rot["after"]) % 2 == 0
+	rot["choice"] = ""
+	rot["index"] = _random_addon_index(rot)
+
+func _remember_recent_addon(rot: Dictionary, entry_id: String) -> void:
+	var recent: Array = rot.get("recent", [])
+	recent.erase(entry_id)
+	recent.append(entry_id)
+	while recent.size() > ADDON_RECENT_KEPT:
+		recent.pop_front()
+	rot["recent"] = recent
+
+# Losowy dodatek spoza ostatnich 3 (i spoza obecnego).
+func _random_addon_index(rot: Dictionary) -> int:
+	var recent: Array = rot.get("recent", [])
+	var options := []
+	for i in range(AddonData.ADDONS.size()):
+		if not recent.has(AddonData.ADDONS[i]["id"]):
+			options.append(i)
+	if options.is_empty():
+		options = range(AddonData.ADDONS.size())
+	return int(options.pick_random())
+
+# Czy gracz moze teraz wybrac dodatek (okres "wybor gracza" jeszcze bez wyboru).
+func addon_choice_pending() -> bool:
+	return bool(_rotation(AddonData.KIND_ADDON).get("choose_pending", false))
+
+# Wybor dodatku na ten okres (reszta jego 7 dni); postep wylosowanego domyslnego przepada.
+func choose_addon(entry_id: String) -> bool:
+	var rot := _rotation(AddonData.KIND_ADDON)
+	if not addon_choice_pending():
+		return false
+	var idx := _entry_index(AddonData.ADDONS, entry_id)
+	if idx < 0:
+		return false
+	if idx != int(rot["index"]):
+		_reset_rotation_progress(rot)
+	rot["index"] = idx
+	rot["id"] = entry_id
+	rot["choice"] = entry_id
+	rot["choose_pending"] = false
+	_remember_recent_addon(rot, entry_id)
+	save_progress()
+	return true
 
 func rotation_entry(kind: String) -> Dictionary:
 	var list: Array = AddonData.entries(kind)
@@ -643,13 +972,46 @@ func is_rotation_stage_open(kind: String, stage: int) -> bool:
 
 # Kod testowy: od razu przechodzi na wybrany wpis rotacji, z pelnym czasem jego rodzaju
 # (AddonData.duration_days).
-func switch_rotation(kind: String, idx: int) -> void:
+func switch_rotation(kind: String, idx: int, keep_progress := false) -> void:
 	var rot := _rotation(kind)
+	var saved: Dictionary = rotation_saved_progress.get(kind, {})
+	# Postep obecnego wpisu: na pozniej (powrot kodem testowym) albo do kosza.
+	var current_id := str(rot.get("id", ""))
+	if current_id != "":
+		if keep_progress:
+			saved[current_id] = _rotation_progress(rot)
+		else:
+			saved.erase(current_id)
 	rot["index"] = idx
 	rot["id"] = AddonData.entries(kind)[idx]["id"]
 	rot["started"] = _now()
+	rot["choose_pending"] = false
 	_reset_rotation_progress(rot)
+	var new_id: String = rot["id"]
+	if saved.has(new_id):
+		_restore_rotation_progress(rot, saved[new_id])
+		saved.erase(new_id)
+	if saved.is_empty():
+		rotation_saved_progress.erase(kind)
+	else:
+		rotation_saved_progress[kind] = saved
 	save_progress()
+
+func _rotation_progress(rot: Dictionary) -> Dictionary:
+	return {"stages": rot["stages"].duplicate(), "stars": rot["stars"].duplicate(true),
+		"replays": int(rot["replays"]), "data": rot["data"].duplicate(true)}
+
+func _restore_rotation_progress(rot: Dictionary, saved: Dictionary) -> void:
+	for stage in saved.get("stages", []):
+		rot["stages"].append(int(stage))
+	var stars = saved.get("stars", {})
+	if stars is Dictionary:
+		for key in stars.keys():
+			rot["stars"][str(key)] = int(stars[key])
+	rot["replays"] = _loaded_int(saved, "replays")
+	if saved.get("data") is Dictionary:
+		rot["data"] = saved["data"]
+
 
 # Przygotowuje etap dodatku albo gry edukacyjnej na planszy (main.gd). Pomoc
 # pobiera roslimonety. Zwraca false, gdy wpis wlasnie sie zmienil albo brak monet.
@@ -715,7 +1077,8 @@ func _deck_candidate(idx: int) -> bool:
 	var pt: Dictionary = PlantData.TYPES[idx]
 	if pt["role"] == "vines" or pt["role"] == "generator":
 		return false
-	if pt.has("season_month") and int(pt["season_month"]) != int(Time.get_datetime_dict_from_unix_time(_now())["month"]):
+	# Rosliny sezonowe losuja sie tylko w swoim miesiacu (kalendarz albo miesiac z kodu testowego).
+	if pt.has("season_month") and int(pt["season_month"]) != SeasonalData.month_of(seasonal_ym()):
 		return false
 	return true
 
@@ -1045,7 +1408,7 @@ func completed_level_count() -> int:
 func _random_forced_deck(stage: int) -> Array:
 	var water_plants := []
 	for i in range(PlantData.TYPES.size()):
-		if PlantData.TYPES[i]["role"] == "generator":
+		if PlantData.TYPES[i]["role"] == "generator" and (not PlantData.is_seasonal(i) or _deck_candidate_season(i)):
 			if PlantData.TYPES[i]["cost"] <= 25 or stage >= 3:
 				water_plants.append(i)
 	var damage_pool := _damage_pool()
@@ -1068,6 +1431,8 @@ func clear_event_game() -> void:
 # Wygrany etap: nagroda zalezna od wydarzenia. Zwraca {"saplings", "rubies",
 # "moves", "coins"}. stars: gwiazdki z Wyscigu (0 w innych wydarzeniach).
 func complete_event_stage(stars := 0) -> Dictionary:
+	if play_kind == "seasonal":
+		return complete_seasonal_stage(event_stage)
 	if play_kind != "weekly":
 		return complete_rotation_stage(play_kind, event_stage, stars)
 	var event := current_event()
@@ -1094,6 +1459,126 @@ func complete_event_stage(stars := 0) -> Dictionary:
 	rubies += reward["rubies"]
 	save_progress()
 	return reward
+
+# --- Wyzwanie sezonowe (5.1) ---
+# Miesiac wyzwania: kalendarz telefonu albo miesiac wybrany kodem testowym (rok*12+miesiac).
+func seasonal_ym() -> int:
+	return seasonal_forced if seasonal_forced > 0 else SeasonalData.current_ym()
+
+func seasonal_current_month() -> int:
+	return SeasonalData.month_of(seasonal_ym())
+
+func _deck_candidate_season(idx: int) -> bool:
+	return int(PlantData.TYPES[idx].get("season_month", 0)) == seasonal_current_month()
+
+# Nowy miesiac kasuje postepy etapow, a rosliny sezonowe z innych miesiecy znikaja
+# (ulepszenia zostaja w plant_upgrades).
+func _load_seasonal_fields(parsed: Dictionary) -> void:
+	seasonal_month = _loaded_int(parsed, "seasonal_month")
+	seasonal_forced = _loaded_int(parsed, "seasonal_forced")
+	seasonal_stages = []
+	for v in parsed.get("seasonal_stages", []):
+		if (typeof(v) == TYPE_FLOAT or typeof(v) == TYPE_INT) and int(v) >= 0 and int(v) < SeasonalData.STAGE_COUNT and not seasonal_stages.has(int(v)):
+			seasonal_stages.append(int(v))
+	seasonal_unlocked = {}
+	var unlocked = parsed.get("seasonal_unlocked", {})
+	if unlocked is Dictionary:
+		for key in unlocked.keys():
+			var idx := str(key).to_int()
+			if PlantData.is_seasonal(idx) and (typeof(unlocked[key]) == TYPE_FLOAT or typeof(unlocked[key]) == TYPE_INT):
+				seasonal_unlocked[str(idx)] = int(unlocked[key])
+	seasonal_saved_progress = {}
+	var saved = parsed.get("seasonal_saved_progress", {})
+	if saved is Dictionary:
+		for key in saved.keys():
+			if saved[key] is Dictionary:
+				seasonal_saved_progress[str(key)] = saved[key]
+
+func refresh_seasonal() -> void:
+	var ym := seasonal_ym()
+	var changed := false
+	if seasonal_month != ym:
+		seasonal_month = ym
+		seasonal_stages = []
+		changed = true
+	for key in seasonal_unlocked.keys():
+		if int(seasonal_unlocked[key]) != ym:
+			seasonal_unlocked.erase(key)
+			changed = true
+	if changed:
+		save_progress()
+
+# Przycisk wyzwania na sciezce jest dostepny od SeasonalData.MIN_PATH_LEVEL poziomu.
+func is_seasonal_open() -> bool:
+	return completed_level_count() >= SeasonalData.MIN_PATH_LEVEL
+
+func is_seasonal_stage_open(stage: int) -> bool:
+	return stage == 0 or seasonal_stages.has(stage - 1)
+
+# Przygotowuje etap wyzwania sezonowego. Pomoc pobiera roslimonety. Zwraca false, gdy
+# miesiac zmienil sie przy otwartym ekranie albo brak monet.
+func start_seasonal_game(stage: int, with_help := false) -> bool:
+	if seasonal_month != seasonal_ym():
+		refresh_seasonal()
+		return false
+	var rules := SeasonalData.rules(SeasonalData.month_of(seasonal_month))
+	if with_help and not spend_coins(rules["help"]["cost"]):
+		return false
+	event_help_types = []
+	event_help_active = with_help
+	event_stage = stage
+	play_kind = "seasonal"
+	current_level_index = SeasonalData.STAGE_LEVELS[stage]
+	current_loadout = []
+	event_level = LevelData.seasonal_level(rules, stage)
+	return true
+
+# Wygrany etap: etapy 1-4 przy pierwszym przejsciu czasem daja mala nagrode, etap 5
+# odblokowuje roslinke miesiaca do konca miesiaca. Zwraca {"saplings", "rubies", "moves",
+# "coins", "plant"} (plant = indeks odblokowanej rosliny albo -1).
+func complete_seasonal_stage(stage: int) -> Dictionary:
+	var reward := {"saplings": 0, "rubies": 0, "moves": 0, "coins": 0, "plant": -1}
+	if not seasonal_stages.has(stage):
+		seasonal_stages.append(stage)
+		if stage < SeasonalData.STAGE_COUNT - 1:
+			var small := SeasonalData.roll_small_reward()
+			for key in small.keys():
+				reward[key] += small[key]
+		else:
+			var plant := PlantData.seasonal_of_month(SeasonalData.month_of(seasonal_month))
+			if plant >= 0:
+				seasonal_unlocked[str(plant)] = seasonal_month
+				reward["plant"] = plant
+	_give(reward)
+	return reward
+
+# Kod testowy: przechodzi na wybrany miesiac wyzwania (w biezacym roku). Postepy obecnego
+# miesiaca mozna zachowac na powrot do niego (seasonal_saved_progress).
+func switch_seasonal_month(month: int, keep_progress: bool) -> void:
+	refresh_seasonal()
+	var current := seasonal_current_month()
+	if keep_progress:
+		var plant := PlantData.seasonal_of_month(current)
+		seasonal_saved_progress[str(current)] = {
+			"stages": seasonal_stages.duplicate(),
+			"plant": plant >= 0 and seasonal_unlocked.has(str(plant)),
+		}
+	else:
+		seasonal_saved_progress.erase(str(current))
+	var ym := SeasonalData.ym_of(SeasonalData.year_of(SeasonalData.current_ym()), clampi(month, 1, 12))
+	seasonal_forced = 0 if ym == SeasonalData.current_ym() else ym
+	seasonal_month = seasonal_ym()
+	seasonal_stages = []
+	seasonal_unlocked = {}
+	var saved = seasonal_saved_progress.get(str(month))
+	if saved is Dictionary:
+		for stage in saved.get("stages", []):
+			seasonal_stages.append(int(stage))
+		var saved_plant := PlantData.seasonal_of_month(month)
+		if bool(saved.get("plant", false)) and saved_plant >= 0:
+			seasonal_unlocked[str(saved_plant)] = seasonal_month
+		seasonal_saved_progress.erase(str(month))
+	save_progress()
 
 # Moneta z Low: trafia do roslimonet i do sumy tygodnia. Zwraca liczbe sadzonek
 # za progi osiagniete ta moneta.
@@ -1131,8 +1616,16 @@ func claim_ad_offer() -> bool:
 	return true
 
 # Pomoc na nastepny etap biezacego wydarzenia, kupiona na zapas.
-func buy_event_help() -> bool:
+func buy_event_help(component_id := "") -> bool:
 	var event := current_event()
+	if event.get("mix", false):
+		# Miks: pomoc kazdego skladnika kupuje sie osobno.
+		var help := mix_help_of(event, component_id)
+		if help.is_empty() or event_mix_prepaid.has(component_id) or not spend_coins(int(help["cost"])):
+			return false
+		event_mix_prepaid.append(component_id)
+		save_progress()
+		return true
 	if not event.has("help") or event_help_prepaid or not spend_coins(event["help"]["cost"]):
 		return false
 	event_help_prepaid = true
@@ -1316,7 +1809,8 @@ func empty_plot() -> Dictionary:
 # Sadzonka wyrasta na losowa z odblokowanych roslin; te z pozniejszych poziomow
 # daja czasem 2 ruchy do Roslinnych trojek.
 func _roll_plot_plant(i: int) -> void:
-	var unlocked := unlocked_plant_indices()
+	# Do ogrodu nie trafiaja rosliny sezonowe (znikaja z koncem miesiaca).
+	var unlocked := unlocked_plant_indices().filter(func(idx): return not PlantData.is_seasonal(idx))
 	var p_idx: int = unlocked[randi() % unlocked.size()] if not unlocked.is_empty() else GARDEN_DEFAULT_PLANT
 	var moves := GARDEN_HARVEST_MOVES
 	if PlantData.TYPES[p_idx].get("unlock_level", 1) >= GARDEN_BONUS_MIN_LEVEL and randf() < GARDEN_BONUS_CHANCE:
@@ -1417,9 +1911,29 @@ func is_level_completed(i: int) -> bool:
 func is_plant_unlocked(plant_idx: int) -> bool:
 	if plant_idx < 0 or plant_idx >= PlantData.TYPES.size():
 		return false
+	if PlantData.is_seasonal(plant_idx):
+		return is_plant_available(plant_idx)
 	if PlantData.TYPES[plant_idx].get("unlock_level", 1) <= 1:
 		return true
 	return claimed_plants.has(plant_idx)
+
+# Roslina do wyboru w talii teraz: zwykla - odblokowana, sezonowa - tylko do konca
+# miesiaca, w ktorym gracz przeszedl wyzwanie sezonowe (potem znika z talii).
+func is_plant_available(plant_idx: int) -> bool:
+	if plant_idx < 0 or plant_idx >= PlantData.TYPES.size():
+		return false
+	if PlantData.is_seasonal(plant_idx):
+		return int(seasonal_unlocked.get(str(plant_idx), 0)) == seasonal_ym()
+	return is_plant_unlocked(plant_idx)
+
+# Rosliny do pokazania w listach (Moje roslinki, wybor talii, Roslinne trojki):
+# wszystkie zwykle w kolejnosci odblokowywania i dostepna teraz roslina sezonowa.
+func shown_plants() -> Array:
+	var result := PlantData.unlock_order()
+	for idx in PlantData.TYPES.size():
+		if PlantData.is_seasonal(idx) and is_plant_available(idx):
+			result.append(idx)
+	return result
 
 # Kolko rosliny mozna "wejsc" (odebrac), gdy poziom przed nim jest ukonczony.
 func is_plant_claimable(plant_idx: int) -> bool:
@@ -1643,6 +2157,21 @@ func save_progress() -> void:
 		"shared_goal_paid": shared_goal_paid,
 		"shared_gift_day": shared_gift_day,
 		"event_saved_progress": event_saved_progress,
+		"rotation_saved_progress": rotation_saved_progress,
+		"seasonal_month": seasonal_month,
+		"seasonal_stages": seasonal_stages,
+		"seasonal_unlocked": seasonal_unlocked,
+		"seasonal_forced": seasonal_forced,
+		"seasonal_saved_progress": seasonal_saved_progress,
+		"event_mix_period": event_mix_period,
+		"event_pass_done": event_pass_done,
+		"event_periods_since_mix": event_periods_since_mix,
+		"event_cycle_pos": event_cycle_pos,
+		"mix_choice": mix_choice,
+		"mix_history": mix_history,
+		"event_last_played": event_last_played,
+		"event_serial": event_serial,
+		"event_mix_prepaid": event_mix_prepaid,
 		"unlocked_icons": unlocked_icons,
 		"icon_unlock_steps": icon_unlock_steps,
 		"endless_steps": endless_steps,
@@ -1781,6 +2310,13 @@ func _load_v3_fields(parsed: Dictionary) -> void:
 		for key in loaded_saved.keys():
 			if loaded_saved[key] is Dictionary:
 				event_saved_progress[str(key)] = loaded_saved[key]
+	var loaded_rot_saved = parsed.get("rotation_saved_progress", {})
+	if loaded_rot_saved is Dictionary:
+		for kind in loaded_rot_saved.keys():
+			if loaded_rot_saved[kind] is Dictionary:
+				rotation_saved_progress[str(kind)] = loaded_rot_saved[kind]
+	_load_seasonal_fields(parsed)
+	_load_mix_fields(parsed)
 	var loaded_stars = parsed.get("event_stars", {})
 	if loaded_stars is Dictionary:
 		for key in loaded_stars.keys():
@@ -1848,6 +2384,13 @@ func _load_v3_fields(parsed: Dictionary) -> void:
 				rot["id"] = str(raw.get("id", ""))
 				rot["started"] = _loaded_int(raw, "started")
 				rot["replays"] = _loaded_int(raw, "replays")
+				rot["pass_done"] = bool(raw.get("pass_done", false))
+				rot["after"] = _loaded_int(raw, "after")
+				rot["choose_pending"] = bool(raw.get("choose_pending", false))
+				rot["choice"] = str(raw.get("choice", ""))
+				rot["recent"] = []
+				for recent_id in raw.get("recent", []):
+					rot["recent"].append(str(recent_id))
 				for stage in raw.get("stages", []):
 					rot["stages"].append(int(stage))
 				var stars = raw.get("stars", {})
@@ -1867,6 +2410,32 @@ func _load_v3_fields(parsed: Dictionary) -> void:
 		album_pages_paid.append(int(page))
 	for step in parsed.get("guide_seen", []):
 		guide_seen.append(str(step))
+
+# Pola miksowania wydarzen (6.1, 6.2); stare zapisy dostaja wartosci domyslne.
+func _load_mix_fields(parsed: Dictionary) -> void:
+	event_mix_period = bool(parsed.get("event_mix_period", false))
+	event_pass_done = bool(parsed.get("event_pass_done", false))
+	event_periods_since_mix = _loaded_int(parsed, "event_periods_since_mix")
+	event_cycle_pos = clampi(_loaded_int(parsed, "event_cycle_pos"), 0, EventData.MIX_CYCLE_MIXES)
+	event_serial = _loaded_int(parsed, "event_serial")
+	mix_choice = []
+	for id in parsed.get("mix_choice", []):
+		if EventData.index_of(str(id)) >= 0 and mix_choice.size() < 2:
+			mix_choice.append(str(id))
+	mix_history = []
+	for key in parsed.get("mix_history", []):
+		mix_history.append(str(key))
+	event_last_played = {}
+	var played = parsed.get("event_last_played", {})
+	if played is Dictionary:
+		for key in played.keys():
+			event_last_played[str(key)] = int(played[key])
+	event_mix_prepaid = []
+	for id in parsed.get("event_mix_prepaid", []):
+		event_mix_prepaid.append(str(id))
+	# Wybor zgubiony w uszkodzonym zapisie: gracz wybierze ponownie.
+	if event_mix_period and mix_choice.size() == 2 and not MixRules.compatible(mix_choice[0], mix_choice[1]):
+		mix_choice = []
 
 # Migracja rotacji (6.0): tryby walki przeniesione z dodatkow do wydarzen znikly z
 # AddonData.ADDONS, wiec indeks z zapisu moglby wskazywac inny wpis. Zapis ma teraz

@@ -19,6 +19,21 @@ extends RefCounted
 #                   ("knockback", w pikselach) caly rzad, po czym znika
 #       "vines"     sadzi sie TYLKO na kupce smieci - od razu ja niszczy i znika
 #
+# Rosliny sezonowe (indeksy 14-25, pole "season_month" 1-12, bez "unlock_level"): dostepne
+# tylko do konca miesiaca, w ktorym gracz przeszedl wyzwanie sezonowe (GameState.is_plant_available).
+# Dodatkowe role (main.gd):
+#       "slow_shot" strzela jak "shooter", a trafiony zwalnia ("slow_factor" mnoznik predkosci na "slow_time" s)
+#       "healer"    co "period" s leczy rosliny 3x3 wokol o "heal" HP
+#       "poison"    strzela jak "shooter"; trafiony traci "poison_dps" HP/s przez "poison_time" s (bez kumulacji)
+#       "spell"     co "period" s losowy czar (kropelki / mroz w rzedzie / odnowienie paska)
+#       "aura_slow" smieci na polach 3x3 wokol niej ida "aura_factor" razy szybkosci
+#       "thorns"    kolczasta, nie blokuje; smieci na jej polu traca "thorns_dps" HP/s; nie da sie jej zjesc
+#       "lob"       rzuca pocisk lukiem w pierwszego smiecia, rani pole celu i pole za nim
+#       "scare"     jednorazowa: gdy smiec do niej dojdzie, smieci 3x3 uciekaja w prawo przez "scare_time" s
+#       "splash"    strzela jak "shooter"; pocisk rani tez smiecia na polu tuz za celem ("splash" = ulamek obrazen)
+#       "tri_shot"  strzela naraz w swoim rzedzie i w rzedach wyzej i nizej
+#       "generator" z polem "boost_time": przez tyle s po posadzeniu daje krople 2x czesciej (Krokus)
+#
 # recharge: czas odnowienia w sekundach (jak w Plants vs Zombies) - po
 # posadzeniu rosliny jej kafelek w pasku jest zacieniony i nie da sie jej
 # wybrac, dopoki licznik nie dobiegnie konca. Na starcie poziomu wszystkie
@@ -52,6 +67,16 @@ const UPGRADE_EFFECTS := {
 	"bomb": "mocniejszy wybuch",
 	"gust": "mocniejszy podmuch",
 	"vines": "szybciej odrasta",
+	"slow_shot": "mocniejsze pociski",
+	"healer": "mocniej leczy",
+	"poison": "mocniejsza trucizna",
+	"spell": "mocniejsze czary",
+	"aura_slow": "mocniej spowalnia",
+	"thorns": "ostrzejsze kolce",
+	"lob": "mocniejsze pociski",
+	"scare": "dluzej straszy",
+	"splash": "mocniejsze pociski",
+	"tri_shot": "mocniejsze pociski",
 }
 
 const TYPES := [
@@ -140,6 +165,99 @@ const TYPES := [
 		"texture": "res://assets/sprites/plants/mega_cactus.png",
 		"description": "Wiekszy kuzyn Kaktusa: daje po dwie krople wody naraz.",
 	},
+	# --- Rosliny sezonowe (wyzwanie sezonowe, SeasonalData). "color" to kolor rosliny
+	# (rysunek zastepczy, gdy brak pliku), "season_month" miesiac kalendarzowy. ---
+	{
+		# 14 snowdrop
+		"name": "Przebisnieg", "recharge": 6.0, "cost": 70, "hp": 100, "role": "slow_shot",
+		"dmg": 18, "interval": 1.4, "slow_factor": 0.6, "slow_time": 2.0, "season_month": 1,
+		"projectile_color": Color(0.75, 0.9, 1.0), "color": Color(0.9, 0.96, 1.0),
+		"texture": "res://assets/sprites/plants/snowdrop.png",
+		"description": "Strzela sniezkami, ktore na chwile spowalniaja smieci.",
+	},
+	{
+		# 15 bleeding_heart
+		"name": "Serduszka", "recharge": 8.0, "cost": 60, "hp": 80, "role": "healer",
+		"heal": 40, "period": 10.0, "season_month": 2, "color": Color(0.95, 0.4, 0.55),
+		"texture": "res://assets/sprites/plants/bleeding_heart.png",
+		"description": "Nie strzela, ale co 10 sekund leczy roslinki wokol siebie.",
+	},
+	{
+		# 16 crocus
+		"name": "Krokus", "recharge": 5.0, "cost": 25, "hp": 70, "role": "generator",
+		"water_interval": 9.0, "water_value": 20, "boost_time": 30.0, "season_month": 3,
+		"color": Color(0.7, 0.45, 0.9),
+		"texture": "res://assets/sprites/plants/crocus.png",
+		"description": "Daje krople jak Kaktus, a przez pierwsze 30 sekund dwa razy czesciej.",
+	},
+	{
+		# 17 cress
+		"name": "Rzezucha", "recharge": 3.0, "cost": 10, "hp": 150, "role": "wall",
+		"season_month": 4, "color": Color(0.45, 0.8, 0.3),
+		"texture": "res://assets/sprites/plants/cress.png",
+		"description": "Mala, tania sciana. Szybko odrasta.",
+	},
+	{
+		# 18 lily_of_valley
+		"name": "Konwalia", "recharge": 6.0, "cost": 70, "hp": 90, "role": "poison",
+		"dmg": 16, "interval": 1.4, "poison_dps": 10, "poison_time": 4.0, "season_month": 5,
+		"projectile_color": Color(0.85, 1.0, 0.85), "color": Color(0.95, 1.0, 0.95),
+		"texture": "res://assets/sprites/plants/lily_of_valley.png",
+		"description": "Jej pociski truja: trafiony smiec traci dodatkowo zycie przez 4 sekundy.",
+	},
+	{
+		# 19 fern_flower
+		"name": "Kwiat Paproci", "recharge": 12.0, "cost": 100, "hp": 80, "role": "spell",
+		"period": 20.0, "spell_water": 50, "spell_freeze": 3.0, "season_month": 6,
+		"color": Color(1.0, 0.8, 0.25),
+		"texture": "res://assets/sprites/plants/fern_flower.png",
+		"description": "Nie strzela. Co 20 sekund rzuca losowy czar: krople, mroz w rzedzie albo odnowienie roslin.",
+	},
+	{
+		# 20 lavender
+		"name": "Lawenda", "recharge": 8.0, "cost": 50, "hp": 70, "role": "aura_slow",
+		"aura_factor": 0.5, "season_month": 7, "color": Color(0.65, 0.5, 0.9),
+		"texture": "res://assets/sprites/plants/lavender.png",
+		"description": "Nie strzela, ale smieci wokol niej ida dwa razy wolniej.",
+	},
+	{
+		# 21 blackberry
+		"name": "Jezyna", "recharge": 8.0, "cost": 40, "hp": 9999, "role": "thorns",
+		"thorns_dps": 15, "season_month": 8, "color": Color(0.3, 0.2, 0.45),
+		"texture": "res://assets/sprites/plants/blackberry.png",
+		"description": "Kolczasta. Smieci nie moga jej zjesc, a kazdy, kto na niej stanie, traci zycie.",
+	},
+	{
+		# 22 chestnut
+		"name": "Kasztanowiec", "recharge": 8.0, "cost": 80, "hp": 110, "role": "lob",
+		"dmg": 45, "interval": 2.2, "season_month": 9, "projectile_color": Color(0.55, 0.33, 0.15),
+		"color": Color(0.6, 0.38, 0.2),
+		"texture": "res://assets/sprites/plants/chestnut.png",
+		"description": "Rzuca kasztanem lukiem. Kasztan rani smieci na polu celu i na polu za nim.",
+	},
+	{
+		# 23 pumpkin_lantern
+		"name": "Dyniowa Latarnia", "recharge": 16.0, "cost": 50, "hp": 40, "role": "scare",
+		"scare_time": 3.0, "season_month": 10, "color": Color(1.0, 0.6, 0.15),
+		"texture": "res://assets/sprites/plants/pumpkin_lantern.png",
+		"description": "Jednorazowa. Gdy smiec do niej dojdzie, smieci wokol uciekaja ze strachu.",
+	},
+	{
+		# 24 chrysanthemum
+		"name": "Chryzantema", "recharge": 7.0, "cost": 80, "hp": 100, "role": "splash",
+		"dmg": 24, "interval": 1.3, "splash": 0.6, "season_month": 11,
+		"projectile_color": Color(1.0, 0.65, 0.2), "color": Color(1.0, 0.7, 0.25),
+		"texture": "res://assets/sprites/plants/chrysanthemum.png",
+		"description": "Jej pociski rozpryskuja sie i rania tez smiecia tuz za celem.",
+	},
+	{
+		# 25 poinsettia
+		"name": "Gwiazda Betlejemska", "recharge": 8.0, "cost": 100, "hp": 90, "role": "tri_shot",
+		"dmg": 15, "interval": 1.4, "season_month": 12, "projectile_color": Color(1.0, 0.85, 0.25),
+		"color": Color(0.85, 0.15, 0.2),
+		"texture": "res://assets/sprites/plants/poinsettia.png",
+		"description": "Strzela naraz w swoim rzedzie i w rzedach nad i pod nia.",
+	},
 ]
 
 # Nazwa i opis rosliny w jezyku gracza (scripts/i18n/content.gd).
@@ -154,7 +272,65 @@ static func cactus_index() -> int:
 
 # Indeksy roslin w kolejnosci, w jakiej gracz je odblokowuje na sciezce.
 static func unlock_order() -> Array:
-	var order := range(TYPES.size())
+	# Rosliny sezonowe dokleja GameState.shown_plants() (tylko te dostepne teraz).
+	var order := range(TYPES.size()).filter(func(i): return not is_seasonal(i))
 	order.sort_custom(func(a, b): return TYPES[a].get("unlock_level", 1) < TYPES[b].get("unlock_level", 1) \
 		or (TYPES[a].get("unlock_level", 1) == TYPES[b].get("unlock_level", 1) and a < b))
 	return order
+
+# --- Rosliny sezonowe i grafiki ---
+static func is_seasonal(plant_idx: int) -> bool:
+	return plant_idx >= 0 and plant_idx < TYPES.size() and TYPES[plant_idx].has("season_month")
+
+# Indeks rosliny sezonowej danego miesiaca (1-12) albo -1.
+static func seasonal_of_month(month: int) -> int:
+	for i in range(TYPES.size()):
+		if TYPES[i].get("season_month", 0) == month:
+			return i
+	return -1
+
+# Rysunki zastepcze roslin sezonowych (gdy nie ma jeszcze pliku), po sciezce tekstury.
+static var _placeholders := {}
+
+static func texture_of(plant_idx: int) -> Texture2D:
+	return load_texture(TYPES[plant_idx]["texture"])
+
+# Tekstura z pliku; gdy pliku rosliny sezonowej jeszcze nie ma - kolorowy kwiatek
+# narysowany w kodzie. Wszystkie miejsca, ktore wczytuja rysunki roslin, ida tedy.
+static func load_texture(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		return load(path)
+	for i in range(TYPES.size()):
+		if is_seasonal(i) and TYPES[i]["texture"] == path:
+			if not _placeholders.has(path):
+				_placeholders[path] = _draw_placeholder(TYPES[i].get("color", Color(0.9, 0.5, 0.7)))
+			return _placeholders[path]
+	return load(path)
+
+# Zielona lodyga z dwoma listkami i kwiat z szesciu platkow w kolorze rosliny, 128x128.
+static func _draw_placeholder(color: Color) -> Texture2D:
+	var size := 128
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var green := Color(0.28, 0.65, 0.25)
+	var centre := Vector2(64, 50)
+	for y in range(size):
+		for x in range(size):
+			var p := Vector2(x, y)
+			var c := Color(0, 0, 0, 0)
+			if absf(p.x - 64.0) < 4.0 and p.y > 60.0 and p.y < 118.0:
+				c = green
+			for side in [-1.0, 1.0]:
+				var d := p - Vector2(64.0 + side * 18.0, 94.0)
+				if (d.x * d.x) / 324.0 + (d.y * d.y) / 64.0 < 1.0:
+					c = green.lightened(0.1)
+			for k in range(6):
+				var pc := centre + Vector2.from_angle(TAU * k / 6.0) * 22.0
+				var dist := p.distance_to(pc)
+				if dist < 17.0:
+					c = color if dist < 14.5 else color.darkened(0.25)
+			var dc := p.distance_to(centre)
+			if dc < 13.0:
+				c = Color(1.0, 0.85, 0.2) if dc < 11.0 else Color(0.85, 0.65, 0.1)
+			if c.a > 0.0:
+				img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)

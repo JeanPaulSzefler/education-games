@@ -527,7 +527,7 @@ static func title(level: Dictionary) -> String:
 	if level.get("endless", false):
 		return Lang.t("level_endless")
 	if level.has("title_key"):
-		var name := Lang.t(level["title_key"])
+		var name: String = level["title_text"] if level.has("title_text") else Lang.t(level["title_key"])
 		return Lang.f("stage_title", [name, level["stage"] + 1]) if level.has("stage") else name
 	var place := Lang.t("place_%d" % level.get("place", 0)) + (" II" if level.get("part", 1) == 2 else "")
 	return Lang.f("level_title", [level.get("number", 0), place])
@@ -539,8 +539,10 @@ static func place_name(level: Dictionary) -> String:
 	return Lang.t("place_%d" % level.get("place", 0)) + (" II" if level.get("part", 1) == 2 else "")
 
 static func event_level(event: Dictionary, stage: int, title_key: String) -> Dictionary:
-	var level: Dictionary = LEVELS[EventData.STAGES[stage]["level_idx"]].duplicate(true)
+	var level: Dictionary = LEVELS[EventData.level_idx(event, stage)].duplicate(true)
 	level["title_key"] = title_key
+	if event.has("mix_ids"):
+		level["title_text"] = EventData.title(event)
 	level["stage"] = stage
 	# Zagadka obronna: jedna fala z gotowej planszy, bez bossa i kupek.
 	if event.has("puzzle"):
@@ -606,3 +608,14 @@ static func random_team_boss(difficulty_idx: int) -> int:
 # Srednia poziomow obu graczy (np. poziomy 2 i 6 daja poziom 4).
 static func team_difficulty(level_a: int, level_b: int) -> int:
 	return roundi((level_a + level_b) / 2.0)
+
+# Plansza etapu wyzwania sezonowego: poziom sciezki SeasonalData.STAGE_LEVELS[stage] z
+# mnoznikiem liczby wrogow miesiaca ("enemy_count").
+static func seasonal_level(rules: Dictionary, stage: int) -> Dictionary:
+	var level: Dictionary = LEVELS[SeasonalData.STAGE_LEVELS[stage]].duplicate(true)
+	level["title_key"] = "seasonal_m%d" % rules["seasonal_month"]
+	level["stage"] = stage
+	if rules.has("enemy_count"):
+		for wave_idx in range(level["waves"].size()):
+			level["waves"][wave_idx] = _scaled_wave(level["waves"][wave_idx], rules["enemy_count"])
+	return level

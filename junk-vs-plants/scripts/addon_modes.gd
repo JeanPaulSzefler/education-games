@@ -83,6 +83,7 @@ var m
 var rules: Dictionary
 var stage := 0
 var help := ""
+var helps: Array = []
 var status_label: Label
 var time := 0.0
 
@@ -162,11 +163,17 @@ var shade_stop_left := 0.0
 # Sztafeta: numer biezacego poziomu (1-3) i czy jest wyswietlany
 var relay_level := 1
 
-func _init(main_scene, event_rules: Dictionary, help_type: String) -> void:
+func _init(main_scene, event_rules: Dictionary, help_type: String, help_list: Array = []) -> void:
 	m = main_scene
 	rules = event_rules
 	stage = GameState.event_stage
 	help = help_type
+	# Miks wydarzen moze miec naraz pomoc kazdego ze skladnikow.
+	helps = help_list.duplicate() if not help_list.is_empty() else ([help_type] if help_type != "" else [])
+
+# Czy ten etap ma kupiona pomoc danego typu.
+func has_help(help_name: String) -> bool:
+	return helps.has(help_name)
 
 # Tryby z dawnych dodatkow: plansza bez kosiarek.
 const NO_MOWER_KEYS := ["seasons", "conveyor_rows", "storm", "river_row", "tree", "treasures", "puzzle",
@@ -227,7 +234,7 @@ func setup() -> void:
 	m.add_child(status_label)
 	if rules.has("seasons"):
 		season_overlay = _rect(_cell_pos(0, 0), Vector2(m.COLS, m.ROWS) * m.CELL, Color(0, 0, 0, 0))
-		if help == "umbrella":
+		if has_help("umbrella"):
 			var umbrella := _top_button(Lang.t("am_umbrella"), m.GRID_LEFT + 150)
 			umbrella.pressed.connect(func():
 				umbrella_left = UMBRELLA_TIME
@@ -244,19 +251,19 @@ func setup() -> void:
 				arrow.modulate = Color(1, 1, 1, 0.5)
 				arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				m.add_child(arrow)
-		if help == "belt_stop":
+		if has_help("belt_stop"):
 			var stop := _top_button(Lang.t("am_belt_stop"), m.GRID_LEFT + 150)
 			stop.pressed.connect(func():
 				conveyor_stop_left = CONVEYOR_STOP_TIME
 				stop.queue_free())
 	if rules.has("storm"):
 		storm_timer = randf_range(STORM_MIN, STORM_MAX)
-		if help == "rod":
+		if has_help("rod"):
 			rod_pending = true
 			_say(Lang.t("am_rod_place"))
 	if rules.has("river_row"):
 		_rect(_cell_pos(0, rules["river_row"]), Vector2(m.COLS * m.CELL, m.CELL), Color(0.2, 0.5, 0.95, 0.55))
-		free_bridges = FREE_BRIDGES if help == "bridges" else 0
+		free_bridges = FREE_BRIDGES if has_help("bridges") else 0
 		bridge_button = _top_button("", m.GRID_LEFT + 150)
 		bridge_button.pressed.connect(func():
 			bridge_mode = not bridge_mode
@@ -276,19 +283,19 @@ func setup() -> void:
 				m.fertilizer = max(m.fertilizer, 1)
 	if rules.has("animals"):
 		_setup_cages()
-	if rules.has("invisible") and help == "firefly":
+	if rules.has("invisible") and has_help("firefly"):
 		firefly_pending = true
 		_say(Lang.t("am_firefly_place"))
 	if rules.has("giant"):
 		_show_giant_choice()
 	if rules.has("swarm"):
 		var interval: Array = AddonData.SWARM_INTERVALS[stage]
-		swarm_timer = 0.5 if help == "early_bee" else randf_range(interval[0], interval[1])
+		swarm_timer = 0.5 if has_help("early_bee") else randf_range(interval[0], interval[1])
 	if rules.has("sorting"):
 		_setup_sorting()
-	if rules.has("pile_after_pile") and help == "free_vines":
+	if rules.has("pile_after_pile") and has_help("free_vines"):
 		free_vines_left = PILE_FREE_VINES
-	if rules.has("mirror") and help == "mirror_free":
+	if rules.has("mirror") and has_help("mirror_free"):
 		mirror_free_left = MIRROR_FREE_PLANTS
 	if rules.has("post"):
 		post_timer = POST_FIRST
@@ -712,7 +719,7 @@ func _try_build_bridge(col: int, row: int) -> void:
 # --- Drzewko ---
 func _setup_tree() -> void:
 	var hp := TREE_BASE_HP + TREE_HP_PER_STAGE * stage
-	if help == "tree_hp":
+	if has_help("tree_hp"):
 		hp *= 2.0
 	var banana: int = m._plant_index("wall")
 	var saved_water: int = m.water
@@ -746,7 +753,7 @@ func _setup_treasures() -> void:
 		elif roll >= 0.4:
 			kind = "fertilizer"
 		treasures[m._cell_key(cells[k].x, cells[k].y)] = kind
-		if help == "detector" and k < 2:
+		if has_help("detector") and k < 2:
 			var mark := UiIcons.star(28)
 			mark.position = _cell_pos(cells[k].x, cells[k].y) + Vector2(m.CELL - 32, 4)
 			m.add_child(mark)
@@ -848,7 +855,7 @@ func _setup_puzzle() -> void:
 		m.water = saved_water
 		fixed_plants.append(m.grid_occupancy[entry[1]][entry[2]])
 	m.water = puzzle["water"]
-	if help == "hint":
+	if has_help("hint"):
 		var hint: Array = puzzle["hint"]
 		var ghost := UiIcons.plant_icon(hint[2], m.CELL - 24)
 		ghost.position = _cell_pos(hint[0], hint[1]) + Vector2(12, 12)
@@ -873,7 +880,7 @@ func _setup_cages() -> void:
 	cells.shuffle()
 	var animals: Array = AddonData.ANIMALS.duplicate()
 	animals.shuffle()
-	var hp := CAGE_HP / 2 if help == "weak_cages" else CAGE_HP
+	var hp := CAGE_HP / 2 if has_help("weak_cages") else CAGE_HP
 	for k in range(min(AddonData.CAGE_COUNTS[stage], cells.size())):
 		var cell: Vector2i = cells[k]
 		var animal: String = animals[k % animals.size()]
@@ -1005,7 +1012,7 @@ func _spawn_seed(origin: Vector2) -> void:
 func _collect_seed(drop: Dictionary) -> void:
 	seed_drops.erase(drop)
 	drop["node"].queue_free()
-	seeds += 2 if help == "double_seeds" and m.current_wave <= DOUBLE_SEED_WAVES else 1
+	seeds += 2 if has_help("double_seeds") and m.current_wave <= DOUBLE_SEED_WAVES else 1
 	while seeds >= SEEDS_PER_PLANT:
 		seeds -= SEEDS_PER_PLANT
 		var pool: Array = GameState.current_loadout.filter(func(idx): return PlantData.TYPES[idx]["role"] != "vines")
@@ -1053,7 +1060,7 @@ func _transplant_tap(col: int, row: int) -> bool:
 		_say(Lang.t("am_move_bad"))
 		return true
 	_move_plant_to(from, col, row)
-	move_cooldown = TRANSPLANT_FAST if help == "fast_move" else TRANSPLANT_COOLDOWN
+	move_cooldown = TRANSPLANT_FAST if has_help("fast_move") else TRANSPLANT_COOLDOWN
 	_say("")
 	return true
 
@@ -1165,7 +1172,7 @@ func _try_place_giant(col: int, row: int) -> void:
 	node.size = Vector2(m.CELL * 2 - 16, m.CELL * 2 - 16)
 	node.pivot_offset = node.size / 2.0
 	plant["boost_ring"].size = node.size + Vector2(16, 16)
-	if help == "giant_boost":
+	if has_help("giant_boost"):
 		plant["fertilizer_free"] = true
 		plant["boosted"] = true
 		plant["boost_timer"] = INF
@@ -1185,7 +1192,7 @@ func _update_swarm(delta: float) -> void:
 		return
 	var interval: Array = AddonData.SWARM_INTERVALS[stage]
 	swarm_timer = randf_range(interval[0], interval[1])
-	var life := SWARM_EARLY_LIFE if help == "early_bee" and time < SWARM_EARLY_LIFE else SWARM_BEE_LIFE
+	var life := SWARM_EARLY_LIFE if has_help("early_bee") and time < SWARM_EARLY_LIFE else SWARM_BEE_LIFE
 	swarm_bee = Button.new()
 	swarm_bee.flat = true
 	swarm_bee.size = Vector2(70, 70)
@@ -1313,7 +1320,7 @@ func on_cactus_drop(drop: Dictionary) -> void:
 	if not rules.has("vanishing_drops"):
 		return
 	drop["value"] = VANISH_VALUE
-	drop["life"] = VANISH_LIFE_HELP if help == "long_drops" else VANISH_LIFE
+	drop["life"] = VANISH_LIFE_HELP if has_help("long_drops") else VANISH_LIFE
 
 # --- Kupka za kupka: pokonany wrog zostawia kupke na swoim polu. Kupka-pozostalosc
 # ma klucz "residue" (main nie wypuszcza z niej wrogow), blokuje sadzenie i pochlania
@@ -1404,7 +1411,7 @@ func spawn_snail(row: int) -> void:
 	})
 
 func mower_hits_snails() -> bool:
-	return help == "snail_mowers"
+	return has_help("snail_mowers")
 
 func _move_snail(e: Dictionary, delta: float) -> void:
 	var node: Control = e["node"]
@@ -1507,7 +1514,7 @@ func on_wave_launch(idx: int, queue: Array) -> void:
 		if idx == 0 or level != relay_level:
 			relay_level = level
 			_say(Lang.f("am_relay_level_start", [level, RELAY_LEVELS]))
-			if level > 1 and help == "relay_water":
+			if level > 1 and has_help("relay_water"):
 				m.water += RELAY_WATER
 				m._update_hud()
 
@@ -1531,7 +1538,7 @@ func extra_break(wave_idx: int) -> float:
 func _update_post(delta: float) -> void:
 	post_timer -= delta
 	if post_timer <= 0.0 and not pigeon_busy:
-		post_timer = POST_EVERY_HELP if help == "fast_pigeon" else POST_EVERY
+		post_timer = POST_EVERY_HELP if has_help("fast_pigeon") else POST_EVERY
 		_send_pigeon()
 	_offer_free_plant()
 
@@ -1648,7 +1655,7 @@ func _setup_shade() -> void:
 	shade_node.z_index = 1
 	shade_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade_node.position = _cell_pos(0, 0)
-	if help == "stop_shade":
+	if has_help("stop_shade"):
 		var stop := _top_button(Lang.t("am_shade_stop"), m.GRID_LEFT + 150)
 		stop.pressed.connect(func():
 			shade_stop_left = SHADE_STOP_TIME

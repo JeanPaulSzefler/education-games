@@ -30,6 +30,8 @@ const SCENES := {
 }
 
 var kind := GameState.rotation_view
+# Okres dodatkow, dla ktorego ekran wyboru otworzyl sie sam (potem jest przycisk).
+static var prompted_period := -1
 var entry: Dictionary
 var popup: Control
 var content: Control
@@ -39,6 +41,13 @@ func _ready() -> void:
 	GameState.clear_event_game()
 	GameState.refresh_rotation(kind)
 	NetSession.notice = ""
+	# Okres "wybor gracza" (6.4): pierwsze wejscie otwiera ekran wyboru dodatku sam.
+	if kind == AddonData.KIND_ADDON and GameState.addon_choice_pending():
+		var started := int(GameState.rotations[kind]["started"])
+		if prompted_period != started:
+			prompted_period = started
+			get_tree().change_scene_to_file("res://scenes/AddonChoice.tscn")
+			return
 	entry = GameState.rotation_entry(kind)
 
 	add_child(UiIcons.screen_background("menu"))
@@ -62,6 +71,11 @@ func _ready() -> void:
 	UiIcons.wrap_label(description, Vector2(VIEWPORT_WIDTH - 220, 96))
 	add_child(description)
 	add_child(_label(_time_left_text(), 20, Vector2(0, 200)))
+	if kind == AddonData.KIND_ADDON and GameState.addon_choice_pending():
+		var choose_btn := _button(Lang.t("addon_choose_button"), HELP_BTN_COLOR, Vector2(40, 40), Vector2(250, 56))
+		choose_btn.add_theme_font_size_override("font_size", 20)
+		choose_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/AddonChoice.tscn"))
+		add_child(choose_btn)
 
 	content = Control.new()
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -90,6 +104,10 @@ func _button(text: String, color: Color, pos: Vector2, btn_size: Vector2) -> But
 
 func _time_left_text() -> String:
 	var left := GameState.rotation_seconds_left(kind)
+	# Po pierwszym przejsciu dodatkow kolejny to wybor gracza albo losowanie.
+	if kind == AddonData.KIND_ADDON and GameState.rotations[kind].get("pass_done", false):
+		var after_choice: bool = int(GameState.rotations[kind].get("after", 0)) % 2 == 0
+		return Lang.f("rotation_time_left_next", [left / 86400, (left % 86400) / 3600, Lang.t("addon_next_random" if after_choice else "addon_next_choice")])
 	var next: Dictionary = AddonData.entries(kind)[(int(GameState.rotations[kind]["index"]) + 1) % AddonData.entries(kind).size()]
 	return Lang.f("rotation_time_left", [left / 86400, (left % 86400) / 3600, AddonData.title(next)])
 

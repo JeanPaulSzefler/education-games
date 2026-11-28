@@ -19,6 +19,7 @@ const STEPS := [
 	{"id": "event", "after": 7, "target": "event"},
 	{"id": "garden", "after": 8, "target": "garden"},
 	{"id": "fertilizer", "after": 9, "target": "info"},
+	{"id": "seasonal", "after": 10, "target": "seasonal"},
 	{"id": "match", "after": 11, "target": "match"},
 	{"id": "piles", "after": 12, "target": "info"},
 	{"id": "upgrades", "after": 13, "target": "my_plants"},

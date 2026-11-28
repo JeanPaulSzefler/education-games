@@ -271,7 +271,7 @@ static func price_button(btn: Button, caption: String, cost: int, currency := CU
 # Ikona rosliny (PNG z PlantData.TYPES) w kwadracie icon_size x icon_size.
 static func plant_icon(plant_idx: int, icon_size: float) -> TextureRect:
 	var icon := TextureRect.new()
-	icon.texture = load(PlantData.TYPES[plant_idx]["texture"])
+	icon.texture = PlantData.texture_of(plant_idx)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.size = Vector2(icon_size, icon_size)
@@ -783,4 +783,74 @@ static func parcel(size: float) -> Control:
 	_poly(c, size, [Vector2(0.1, 0.25), Vector2(0.9, 0.25), Vector2(0.9, 0.4), Vector2(0.1, 0.4)], cardboard.lightened(0.15))
 	_poly(c, size, [Vector2(0.44, 0.25), Vector2(0.56, 0.25), Vector2(0.56, 0.9), Vector2(0.44, 0.9)], Color(0.95, 0.85, 0.35))
 	_circle(c, size, Vector2(0.5, 0.2), 0.1, Color(0.85, 0.25, 0.3))
+	return c
+
+# --- Wyzwanie sezonowe (1.3.0): ikona wyzwania, 12 ikon miesiecy i znaczki zasad.
+# Opcjonalne pliki ui/<nazwa>.png (seasonal_challenge, month_1..month_12, snow_cover,
+# puddle, falling_star, firefly, pumpkin_flash, snowball, disguise_mask, fortune_ball);
+# bez nich rysunki zastepcze w kodzie. ---
+const MONTH_COLORS := [
+	Color(0.7, 0.85, 1.0), Color(0.95, 0.5, 0.65), Color(0.55, 0.8, 0.9), Color(0.55, 0.8, 0.35),
+	Color(0.4, 0.8, 0.5), Color(0.2, 0.2, 0.55), Color(1.0, 0.75, 0.2), Color(0.9, 0.45, 0.85),
+	Color(0.9, 0.6, 0.25), Color(0.95, 0.5, 0.1), Color(0.6, 0.45, 0.8), Color(0.85, 0.2, 0.25),
+]
+
+static func seasonal_icon(name: String, size: float) -> Control:
+	var file := file_icon(name, size)
+	if file != null:
+		return file
+	var c := _box(size)
+	if name.begins_with("month_"):
+		var month := clampi(name.substr(6).to_int(), 1, 12)
+		var color: Color = MONTH_COLORS[month - 1]
+		_poly(c, size, [Vector2(0.08, 0.16), Vector2(0.92, 0.16), Vector2(0.92, 0.92), Vector2(0.08, 0.92)], color.darkened(0.35))
+		_poly(c, size, [Vector2(0.08, 0.16), Vector2(0.92, 0.16), Vector2(0.92, 0.34), Vector2(0.08, 0.34)], color)
+		_circle(c, size, Vector2(0.28, 0.12), 0.06, Color(0.95, 0.95, 0.95))
+		_circle(c, size, Vector2(0.72, 0.12), 0.06, Color(0.95, 0.95, 0.95))
+		_circle(c, size, Vector2(0.5, 0.64), 0.2, color.lightened(0.3))
+		_circle(c, size, Vector2(0.5, 0.64), 0.09, color)
+		return c
+	match name:
+		"seasonal_challenge":
+			_poly(c, size, [Vector2(0.1, 0.18), Vector2(0.9, 0.18), Vector2(0.9, 0.92), Vector2(0.1, 0.92)], Color(0.9, 0.9, 0.82))
+			_poly(c, size, [Vector2(0.1, 0.18), Vector2(0.9, 0.18), Vector2(0.9, 0.36), Vector2(0.1, 0.36)], Color(0.85, 0.3, 0.3))
+			_circle(c, size, Vector2(0.5, 0.64), 0.2, Color(0.55, 0.8, 0.35))
+			_circle(c, size, Vector2(0.5, 0.64), 0.09, Color(1.0, 0.85, 0.2))
+		"snow_cover":
+			_circle(c, size, Vector2(0.5, 0.62), 0.38, Color(0.92, 0.96, 1.0))
+			_circle(c, size, Vector2(0.3, 0.52), 0.22, Color(1, 1, 1))
+			_circle(c, size, Vector2(0.68, 0.5), 0.2, Color(1, 1, 1))
+		"puddle":
+			_circle(c, size, Vector2(0.5, 0.62), 0.4, Color(0.3, 0.55, 0.9, 0.85))
+			_circle(c, size, Vector2(0.4, 0.55), 0.16, Color(0.6, 0.8, 1.0, 0.9))
+		"falling_star":
+			_line(c, size, [Vector2(0.1, 0.1), Vector2(0.5, 0.5)], Color(1.0, 0.9, 0.4, 0.7), size * 0.08)
+			var star_pts := []
+			for i in range(10):
+				var r := 0.34 if i % 2 == 0 else 0.15
+				star_pts.append(Vector2(0.6, 0.6) + Vector2.from_angle(TAU * i / 10.0 - PI / 2.0) * r)
+			_poly(c, size, star_pts, Color(1.0, 0.85, 0.2))
+		"firefly":
+			_circle(c, size, Vector2(0.5, 0.5), 0.4, Color(1.0, 1.0, 0.4, 0.3))
+			_circle(c, size, Vector2(0.5, 0.5), 0.2, Color(1.0, 1.0, 0.5))
+			_circle(c, size, Vector2(0.5, 0.5), 0.1, Color(1.0, 0.95, 0.8))
+		"pumpkin_flash":
+			_circle(c, size, Vector2(0.5, 0.58), 0.36, Color(1.0, 0.6, 0.15))
+			_poly(c, size, [Vector2(0.35, 0.5), Vector2(0.45, 0.5), Vector2(0.4, 0.62)], Color(1.0, 0.95, 0.4))
+			_poly(c, size, [Vector2(0.55, 0.5), Vector2(0.65, 0.5), Vector2(0.6, 0.62)], Color(1.0, 0.95, 0.4))
+			_poly(c, size, [Vector2(0.4, 0.7), Vector2(0.6, 0.7), Vector2(0.5, 0.78)], Color(1.0, 0.95, 0.4))
+			_poly(c, size, [Vector2(0.47, 0.14), Vector2(0.53, 0.14), Vector2(0.53, 0.26), Vector2(0.47, 0.26)], Color(0.3, 0.6, 0.25))
+		"snowball":
+			_circle(c, size, Vector2(0.5, 0.5), 0.36, Color(0.75, 0.85, 0.98))
+			_circle(c, size, Vector2(0.46, 0.46), 0.3, Color(1, 1, 1))
+		"disguise_mask":
+			_poly(c, size, [Vector2(0.1, 0.25), Vector2(0.9, 0.25), Vector2(0.82, 0.62), Vector2(0.6, 0.8), Vector2(0.4, 0.8), Vector2(0.18, 0.62)], Color(0.55, 0.3, 0.7))
+			_circle(c, size, Vector2(0.33, 0.45), 0.09, Color(1, 1, 1))
+			_circle(c, size, Vector2(0.67, 0.45), 0.09, Color(1, 1, 1))
+		"fortune_ball":
+			_circle(c, size, Vector2(0.5, 0.45), 0.36, Color(0.5, 0.45, 0.85))
+			_circle(c, size, Vector2(0.4, 0.34), 0.12, Color(0.85, 0.85, 1.0, 0.8))
+			_poly(c, size, [Vector2(0.25, 0.78), Vector2(0.75, 0.78), Vector2(0.85, 0.92), Vector2(0.15, 0.92)], Color(0.45, 0.3, 0.2))
+		_:
+			_circle(c, size, Vector2(0.5, 0.5), 0.4, Color(0.8, 0.8, 0.8))
 	return c

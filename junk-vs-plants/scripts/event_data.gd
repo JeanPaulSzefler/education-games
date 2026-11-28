@@ -29,6 +29,10 @@ extends RefCounted
 # Teksty wszystkich wydarzen: "event_<id>", "event_<id>_desc", "event_<id>_help"
 # (scripts/i18n/*.gd, nowe w v13_events.gd).
 const DURATION_DAYS := 5
+# Miksowanie (6.1): w pierwszym przejsciu rotacji co MIX_EVERY-ty okres to miksowanie;
+# po przejsciu wszystkich wydarzen cykl: MIX_CYCLE_MIXES okresow miksowania i 1 zwykly.
+const MIX_EVERY := 6
+const MIX_CYCLE_MIXES := 3
 const REPLAY_SAPLINGS := 1
 # Poziom sciezki (trudnosc) i sadzonki za pierwsze przejscie kazdego etapu; etapy
 # 3 i 5 daja tez ruch do Roslinnych trojek (notatki 2026-11-03).
@@ -270,10 +274,27 @@ static func rules_of(event_id: String) -> Dictionary:
 	var idx := index_of(event_id)
 	return ROTATION[idx] if idx >= 0 else {}
 
+# Poziom sciezki (trudnosc) etapu; w miksie o jeden stopien nizszy (6.3).
+static func level_idx(entry: Dictionary, stage: int) -> int:
+	if entry.get("mix", false):
+		return STAGES[maxi(stage - 1, 0)]["level_idx"]
+	return STAGES[stage]["level_idx"]
+
+# Nazwa i opis; miks (entry["mix_ids"]) sklada je z obu wydarzen.
 static func title(entry: Dictionary) -> String:
+	if entry.has("mix_ids"):
+		var names := []
+		for id in entry["mix_ids"]:
+			names.append(Lang.t("event_" + id))
+		return " + ".join(names)
 	return Lang.t("event_" + entry["id"])
 
 static func description(entry: Dictionary) -> String:
+	if entry.has("mix_ids"):
+		var texts := []
+		for id in entry["mix_ids"]:
+			texts.append("%s: %s" % [Lang.t("event_" + id), Lang.t("event_%s_desc" % id)])
+		return "\n".join(texts)
 	return Lang.t("event_%s_desc" % entry["id"])
 
 static func help_text(entry: Dictionary) -> String:

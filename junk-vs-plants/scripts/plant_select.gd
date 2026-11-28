@@ -7,9 +7,10 @@ extends Control
 const VIEWPORT_WIDTH := 1280
 const VIEWPORT_HEIGHT := 720
 
-const CARD_SIZE := Vector2(152, 220)
+# Z roslina sezonowa na liscie jest ich wiecej niz 14: 8 kart w rzedzie, wezsze (nadal 2 rzedy).
+var card_size := Vector2(152, 220)
 const CARD_GAP := Vector2(14, 20)
-const CARDS_PER_ROW := 7
+var cards_per_row := 7
 const GRID_TOP := 160.0
 const TEAM_LOADOUT_KEY := -1
 const EVENT_LOADOUT_KEY := -2
@@ -87,12 +88,12 @@ func _ready() -> void:
 	banned_roles = event.get("banned_roles", [])
 	if event.get("forced_deck", false):
 		forced_plants = GameState.event_forced_plants
-		var extra: bool = GameState.event_help_active and not event.get("single_plant", false)
+		var extra: bool = GameState.has_event_help("fourth_plant")
 		max_plants = forced_plants.size() + (1 if extra else 0)
 		subtitle.text = Lang.t("select_forced") + (" " + Lang.t("select_forced_extra") if extra else "")
 		selected = forced_plants.duplicate()
 		# Jedna roslinka: kupiona pomoc pozwala raz wylosowac inna rosline.
-		if event.get("single_plant", false) and GameState.event_help_active:
+		if event.get("single_plant", false) and GameState.has_event_help("reroll"):
 			_build_reroll_button()
 	else:
 		var loadout := GameState.get_loadout(_loadout_key())
@@ -198,14 +199,17 @@ func _on_rent_pressed() -> void:
 
 func _build_grid() -> void:
 	card_refs.clear()
-	var total_width := CARDS_PER_ROW * CARD_SIZE.x + (CARDS_PER_ROW - 1) * CARD_GAP.x
+	var order := GameState.shown_plants()
+	if order.size() > 14:
+		cards_per_row = 8
+		card_size.x = 140.0
+	var total_width := cards_per_row * card_size.x + (cards_per_row - 1) * CARD_GAP.x
 	var start_x := (VIEWPORT_WIDTH - total_width) / 2.0
-	var order := PlantData.unlock_order()
 	for k in range(order.size()):
-		var col := k % CARDS_PER_ROW
-		var row := int(k / float(CARDS_PER_ROW))
-		var x := start_x + col * (CARD_SIZE.x + CARD_GAP.x)
-		var y := GRID_TOP + row * (CARD_SIZE.y + CARD_GAP.y)
+		var col := k % cards_per_row
+		var row := int(k / float(cards_per_row))
+		var x := start_x + col * (card_size.x + CARD_GAP.x)
+		var y := GRID_TOP + row * (card_size.y + CARD_GAP.y)
 		_build_card(order[k], x, y)
 
 func _build_card(plant_idx: int, x: float, y: float) -> void:
@@ -215,7 +219,7 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 
 	var card := Button.new()
 	card.position = Vector2(x, y)
-	card.size = CARD_SIZE
+	card.size = card_size
 	card.flat = true
 	card.focus_mode = Control.FOCUS_NONE
 	card.disabled = not unlocked
@@ -231,11 +235,11 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 	cards_layer.add_child(card)
 
 	var icon := TextureRect.new()
-	icon.texture = load(pt["texture"])
+	icon.texture = PlantData.load_texture(pt["texture"])
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.size = Vector2(110, 110)
-	icon.position = Vector2((CARD_SIZE.x - 110) / 2.0, 14)
+	icon.position = Vector2((card_size.x - 110) / 2.0, 14)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not unlocked:
 		icon.modulate = Color(0.15, 0.15, 0.15)
@@ -244,7 +248,7 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 	var name_label := Label.new()
 	name_label.text = PlantData.name_of(plant_idx)
 	name_label.position = Vector2(8, 130)
-	name_label.size = Vector2(CARD_SIZE.x - 16, 24)
+	name_label.size = Vector2(card_size.x - 16, 24)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.clip_text = true
 	name_label.add_theme_font_size_override("font_size", 16)
@@ -258,13 +262,13 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 		cost_drop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		cost_drop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		cost_drop.size = Vector2(22, 22)
-		cost_drop.position = Vector2(CARD_SIZE.x / 2.0 - 30, 158)
+		cost_drop.position = Vector2(card_size.x / 2.0 - 30, 158)
 		cost_drop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(cost_drop)
 
 		var cost_label := Label.new()
 		cost_label.text = str(pt["cost"])
-		cost_label.position = Vector2(CARD_SIZE.x / 2.0 - 2, 156)
+		cost_label.position = Vector2(card_size.x / 2.0 - 2, 156)
 		cost_label.size = Vector2(48, 24)
 		cost_label.add_theme_font_size_override("font_size", 16)
 		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -273,7 +277,7 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 		var lock_label := Label.new()
 		lock_label.text = Lang.t("select_unavailable") if GameState.is_event_game() else Lang.f("select_from_level", [pt.get("unlock_level", 1)])
 		lock_label.position = Vector2(8, 158)
-		lock_label.size = Vector2(CARD_SIZE.x - 16, 24)
+		lock_label.size = Vector2(card_size.x - 16, 24)
 		lock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lock_label.add_theme_font_size_override("font_size", 14)
 		lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE

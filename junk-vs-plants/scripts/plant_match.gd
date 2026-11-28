@@ -14,9 +14,9 @@ const BOARD_POS := Vector2(480, 124)
 const CELL := 94.0
 const ICON_PAD := 8.0
 const COUNTER_POS := Vector2(16, 124)
-const COUNTER_SIZE := Vector2(222, 74)
-const COUNTER_GAP := Vector2(8, 6)
-const COUNTERS_PER_COLUMN := 7
+const COUNTER_SIZE := Vector2(222, 68)
+const COUNTER_GAP := Vector2(8, 3)
+const COUNTERS_PER_COLUMN := 8
 # Przesuniecie palcem o tyle pikseli to juz zamiana, a nie tapniecie.
 const SWIPE_MIN := 30.0
 const SWAP_TIME := 0.18
@@ -48,6 +48,8 @@ var moves_label: Label
 var message_label: Label
 # plant_idx -> Panel licznika po lewej.
 var counters := {}
+# Rosliny na planszy: zwykle i dostepna teraz roslina sezonowa (GameState.shown_plants).
+var pool: Array = []
 
 func _ready() -> void:
 	add_child(UiIcons.screen_background("leaves"))
@@ -77,13 +79,18 @@ func _ready() -> void:
 	moves_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	add_child(moves_label)
 
-	var order := PlantData.unlock_order()
+	pool = GameState.shown_plants()
+	var order := pool
 	for slot in range(order.size()):
 		_build_counter(order[slot], slot)
 	_build_board_area()
 
 	# Plansza zostaje miedzy wejsciami, zeby nie dalo sie losowac lepszej.
 	board = GameState.match_board.duplicate()
+	# Roslinka sezonowa, ktorej juz nie ma (koniec miesiaca): pole dostaje losowa dostepna.
+	for i in range(board.size()):
+		if not pool.has(board[i]):
+			board[i] = pool.pick_random()
 	if board.size() != cols * rows or not _find_groups(board).is_empty() or not _has_valid_move(board):
 		board = _new_board()
 		GameState.save_match_board(board)
@@ -411,10 +418,10 @@ func _drop_and_fill() -> void:
 	var fresh := []
 	for i in range(board.size()):
 		if board[i] == -2:
-			var options := range(PlantData.TYPES.size()).filter(func(t):
+			var options := pool.filter(func(t):
 				board[i] = t
 				return not _line_at(board, i))
-			board[i] = options.pick_random() if not options.is_empty() else randi() % PlantData.TYPES.size()
+			board[i] = options.pick_random() if not options.is_empty() else pool.pick_random()
 			fresh.append(i)
 	_add_moves(board, fresh, GameState.MATCH_REFILL_MOVABLE)
 	for i in fresh:
@@ -539,7 +546,7 @@ func _is_calm(b: Array, cells: Array) -> bool:
 func _new_board() -> Array:
 	var b := []
 	for i in range(cols * rows):
-		var options := range(PlantData.TYPES.size()).filter(func(t): return not _makes_line(b, i, t))
+		var options := pool.filter(func(t): return not _makes_line(b, i, t))
 		b.append(options.pick_random())
 	_add_moves(b, range(b.size()), GameState.MATCH_BOARD_MOVABLE)
 	return b
@@ -556,7 +563,7 @@ func _add_moves(b: Array, cells: Array, goal: int) -> void:
 	var tries := 0
 	while movable.size() < goal and tries < 300:
 		tries += 1
-		var missing := range(PlantData.TYPES.size()).filter(func(t): return not movable.has(t))
+		var missing := pool.filter(func(t): return not movable.has(t))
 		var t: int = missing.pick_random()
 		# Uklad "prawie trojki": dwie takie same obok siebie i trzecia o jedna
 		# zamiane dalej. Gdy sie nie miesci, zmienia sie tylko jedno pole.

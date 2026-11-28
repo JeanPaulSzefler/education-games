@@ -46,7 +46,7 @@ static func icon(sticker: String, size: float) -> Control:
 			_:
 				path = BossData.TYPES[idx]["texture"]
 		var tex := TextureRect.new()
-		tex.texture = load(path)
+		tex.texture = PlantData.load_texture(path)
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex.size = Vector2(size, size) * 0.8

@@ -91,7 +91,7 @@ func _load_board() -> void:
 		_new_board()
 
 func _new_board() -> void:
-	var plants := range(PlantData.TYPES.size())
+	var plants := range(PlantData.TYPES.size()).filter(func(i): return not PlantData.is_seasonal(i))
 	plants.shuffle()
 	board = []
 	for k in range(PAIRS):
