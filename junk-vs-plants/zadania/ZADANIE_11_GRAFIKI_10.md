@@ -1,6 +1,6 @@
 # Zadanie 11: grafiki do gry Junk vs Plants (część 10, wersja 1.3.0)
 
-**Status: NIEZREALIZOWANE**
+**Status: ZREALIZOWANE (2026-11-28)**
 
 ## Cel
 
@@ -108,12 +108,14 @@ Rozmiar 256x256 px, przezroczyste tło. Płytki (zaspa, kałuża, cień) to nak�
 
 ## Lista kontrolna przed commitem
 
-- [ ] Pliki są dokładnie pod ścieżkami i nazwami z tabel (12 roślin, 26 ikon w `ui/`, razem 38).
-- [ ] Rośliny mają 512x512 px, ikony i efekty 256x256 px, wszystkie z przezroczystym tłem.
-- [ ] Na żadnej grafice nie ma tekstu, cyfr ani znaku wodnego.
-- [ ] `shade.png` jest półprzezroczysty i nadaje się do pionowego powtarzania.
-- [ ] Przed commitem `git status` pokazuje tylko nowe pliki PNG z tego zadania oraz zaktualizowane pliki `zadania/README.md`, `GRAFIKI_PROMPTY_9.md` i `zadania/ZADANIE_10_GRAFIKI_9.md` (tylko wpis o części B).
+- [x] Pliki są dokładnie pod ścieżkami i nazwami z tabel (12 roślin, 26 ikon w `ui/`, razem 38).
+- [x] Rośliny mają 512x512 px, ikony i efekty 256x256 px, wszystkie z przezroczystym tłem.
+- [x] Na żadnej grafice nie ma tekstu, cyfr ani znaku wodnego.
+- [x] `shade.png` jest półprzezroczysty i nadaje się do pionowego powtarzania.
+- [x] Przed commitem `git status` pokazuje tylko nowe pliki PNG z tego zadania oraz zaktualizowane pliki `zadania/README.md`, `GRAFIKI_PROMPTY_9.md` i `zadania/ZADANIE_10_GRAFIKI_9.md` (tylko wpis o części B).
 
 ## Wynik
 
-Do uzupełnienia po wykonaniu zadania (liczba plików, uwagi o wyglądzie, ewentualne odstępstwa od tabel).
+Wygenerowano osobno wszystkie 38 grafik za pomocą ImageGen. Zapisano 12 roślin 512×512 px oraz 26 ikon i efektów 256×256 px jako osobne pliki PNG z kanałem alfa. Ślimak i gołąb są zwrócone w prawo. Cień ma do 40% krycia i identyczne górną oraz dolną krawędź, więc powtarza się pionowo bez szwu.
+
+Godot 4.7.2 wczytał wszystkie 38 tekstur. Test 36 wydarzeń zakończył się z wynikiem 0 nieudanych sprawdzeń. Ostrzeżenia przy zamykaniu silnika wystąpiły również przed dodaniem grafik. Aktualna gałąź używa już ślimaka, gołębia, paczki i cienia w wydarzeniach. Rośliny sezonowe i odznaki są gotowe do podpięcia w kodzie.

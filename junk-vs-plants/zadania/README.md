@@ -10,4 +10,4 @@ Każde zadanie ma numer, własny plik w tym folderze i status: `NIEZREALIZOWANE`
 | 08 | Podgląd ekranu drugiego gracza | `ZADANIE_08_PODGLAD_EKRANU_ZNAJOMEGO.md` | ZREALIZOWANE (2026-11-05, bez testu na dwóch telefonach) |
 | 09 | Grafiki, część 8 (tła planszy i gier edukacyjnych, kosiarka) | `ZADANIE_09_GRAFIKI_8.md` | ZREALIZOWANE (2026-11-05) |
 | 10 | Grafiki, część 9 (wersja 1.3.0: mini-gry, plansza, sklep, ogród) | `ZADANIE_10_GRAFIKI_9.md` | ZREALIZOWANE (2026-11-28, część A) |
-| 11 | Grafiki, część 10 (wersja 1.3.0: rośliny sezonowe, nowe wydarzenia, wyzwanie sezonowe, miksowanie) | `ZADANIE_11_GRAFIKI_10.md` | NIEZREALIZOWANE |
+| 11 | Grafiki, część 10 (wersja 1.3.0: rośliny sezonowe, nowe wydarzenia, wyzwanie sezonowe, miksowanie) | `ZADANIE_11_GRAFIKI_10.md` | ZREALIZOWANE (2026-11-28) |
