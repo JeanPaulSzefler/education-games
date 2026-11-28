@@ -30,6 +30,7 @@ var message_label: Label
 var subtitle: Label
 var play_button: Button
 var rent_button: Button
+var rent_price_row: Control
 
 func _ready() -> void:
 	var level: Dictionary = GameState.current_level()
@@ -112,6 +113,7 @@ func _ready() -> void:
 	back_btn.position = Vector2(40, 640)
 	back_btn.size = Vector2(220, 60)
 	back_btn.pressed.connect(_on_back_pressed)
+	UiIcons.style_button(back_btn, Color(0.3, 0.45, 0.25), 14)
 	add_child(back_btn)
 
 	play_button = Button.new()
@@ -119,6 +121,7 @@ func _ready() -> void:
 	play_button.position = Vector2(1020, 640)
 	play_button.size = Vector2(220, 60)
 	play_button.pressed.connect(_on_play_pressed)
+	UiIcons.style_button(play_button, Color(0.25, 0.6, 0.25), 14)
 	add_child(play_button)
 	play_button.disabled = selected.is_empty()
 	_build_rent_button()
@@ -147,6 +150,7 @@ func _build_reroll_button() -> void:
 			child.queue_free()
 		_build_grid()
 		_update_counter())
+	UiIcons.style_button(btn, Color(0.3, 0.5, 0.75), 14)
 	add_child(btn)
 
 # Siodme miejsce za rubiny: tylko na sciezce i tylko, gdy gracz ma wiecej roslin,
@@ -166,18 +170,16 @@ func _build_rent_button() -> void:
 	var key := UiIcons.rent_slot(44)
 	key.position = Vector2(10, 8)
 	rent_button.add_child(key)
-	var ruby := UiIcons.ruby(36)
-	ruby.position = Vector2(rent_button.size.x - 46, 12)
-	rent_button.add_child(ruby)
+	UiIcons.style_button(rent_button, Color(0.3, 0.5, 0.75), 14)
+	UiIcons.price_button(rent_button, Lang.t("rent_slot_short"), GameState.RENT_SLOT_RUBIES, UiIcons.CURRENCY_RUBIES, 20)
+	rent_price_row = rent_button.get_child(rent_button.get_child_count() - 1)
 	_update_rent_button()
 
 func _update_rent_button() -> void:
 	if rent_button == null:
 		return
-	if rent_slot:
-		rent_button.text = Lang.t("rent_cancel")
-	else:
-		rent_button.text = Lang.f("rent_offer", [GameState.RENT_SLOT_RUBIES])
+	rent_button.text = Lang.t("rent_cancel") if rent_slot else ""
+	rent_price_row.visible = not rent_slot
 	rent_button.disabled = not rent_slot and GameState.rubies < GameState.RENT_SLOT_RUBIES
 
 func _on_rent_pressed() -> void:
@@ -221,10 +223,8 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 		card.pressed.connect(_on_card_pressed.bind(plant_idx))
 
 	var border_sb := StyleBoxFlat.new()
-	border_sb.bg_color = Color(0.22, 0.3, 0.2)
-	border_sb.set_border_width_all(4)
-	border_sb.border_color = Color(0.15, 0.75, 0.2) if is_selected else Color(0.4, 0.4, 0.35)
 	border_sb.set_corner_radius_all(14)
+	_apply_card_state(border_sb, is_selected)
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		card.add_theme_stylebox_override(state, border_sb)
 
@@ -251,7 +251,7 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(name_label)
 
-	var mark: Panel = null
+
 	if unlocked:
 		var cost_drop := TextureRect.new()
 		cost_drop.texture = load("res://assets/sprites/ui/water_drop.png")
@@ -269,14 +269,6 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 		cost_label.add_theme_font_size_override("font_size", 16)
 		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(cost_label)
-
-		mark = Panel.new()
-		mark.size = Vector2(26, 26)
-		mark.position = Vector2(CARD_SIZE.x - 34, 8)
-		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mark.visible = is_selected
-		mark.add_theme_stylebox_override("panel", UiIcons.round_style(Color(0.15, 0.75, 0.2), 13))
-		card.add_child(mark)
 	else:
 		var lock_label := Label.new()
 		lock_label.text = Lang.t("select_unavailable") if GameState.is_event_game() else Lang.f("select_from_level", [pt.get("unlock_level", 1)])
@@ -287,7 +279,7 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 		lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(lock_label)
 
-	card_refs[plant_idx] = {"border_sb": border_sb, "mark": mark}
+	card_refs[plant_idx] = {"border_sb": border_sb}
 
 # Czy roslina moze trafic do talii na tej planszy.
 func _is_plant_allowed(plant_idx: int) -> bool:
@@ -319,9 +311,7 @@ func _on_card_pressed(plant_idx: int) -> void:
 func _update_card_visual(plant_idx: int) -> void:
 	var refs: Dictionary = card_refs[plant_idx]
 	var is_selected: bool = selected.has(plant_idx)
-	refs["border_sb"].border_color = Color(0.15, 0.75, 0.2) if is_selected else Color(0.4, 0.4, 0.35)
-	if refs["mark"] != null:
-		refs["mark"].visible = is_selected
+	_apply_card_state(refs["border_sb"], is_selected)
 
 func _update_counter() -> void:
 	counter_label.text = Lang.f("select_count", [selected.size(), max_plants])
@@ -360,3 +350,9 @@ func _loadout_key() -> int:
 
 func _start_game() -> void:
 	get_tree().change_scene_to_file("res://scenes/Main.tscn")
+
+# Wybrana roslina: gruba zielona ramka (6 px) i lekko zolte tlo kafelka.
+func _apply_card_state(sb: StyleBoxFlat, is_selected: bool) -> void:
+	sb.set_border_width_all(6 if is_selected else 4)
+	sb.border_color = Color(0.15, 0.8, 0.2) if is_selected else Color(0.4, 0.4, 0.35)
+	sb.bg_color = Color(0.5, 0.48, 0.22) if is_selected else Color(0.22, 0.3, 0.2)

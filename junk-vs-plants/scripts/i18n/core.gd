@@ -35,7 +35,7 @@ const STRINGS := {
 	"pick_account": ["Kliknij swoje konto", "Tap your account", "Toca tu cuenta", "Touche ton compte", "Tippe auf dein Konto", "Toque na sua conta", "Натисни на свій акаунт"],
 	"new_account": ["Nowe konto", "New account", "Cuenta nueva", "Nouveau compte", "Neues Konto", "Nova conta", "Новий акаунт"],
 	"create_account": ["Utwórz konto", "Create account", "Crear cuenta", "Créer un compte", "Konto erstellen", "Criar conta", "Створити акаунт"],
-	"switch_account": ["Zmień konto", "Switch account", "Cambiar de cuenta", "Changer de compte", "Konto wechseln", "Trocar de conta", "Змінити акаунт"],
+	"switch_account": ["Wyloguj się", "Log out", "Cerrar sesión", "Se déconnecter", "Abmelden", "Sair", "Вийти"],
 	"delete_account": ["Usuń konto", "Delete account", "Borrar cuenta", "Supprimer le compte", "Konto löschen", "Apagar conta", "Видалити акаунт"],
 	"delete_account_question": ["Usunąć konto \"%s\"?", "Delete the account \"%s\"?", "¿Borrar la cuenta \"%s\"?", "Supprimer le compte « %s » ?", "Konto \"%s\" löschen?", "Apagar a conta \"%s\"?", "Видалити акаунт \"%s\"?"],
 	"delete_account_warning": ["Cały postęp tego konta (poziomy, rubiny, roślinki) zniknie na zawsze.", "All progress of this account (levels, rubies, plants) will be gone forever.", "Todo el progreso de esta cuenta (niveles, rubíes, plantas) desaparecerá para siempre.", "Toute la progression de ce compte (niveaux, rubis, plantes) disparaîtra pour toujours.", "Der ganze Fortschritt dieses Kontos (Level, Rubine, Pflanzen) ist dann für immer weg.", "Todo o progresso desta conta (níveis, rubis, plantas) vai sumir para sempre.", "Весь прогрес цього акаунта (рівні, рубіни, рослинки) зникне назавжди."],

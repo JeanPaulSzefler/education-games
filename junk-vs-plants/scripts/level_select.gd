@@ -47,6 +47,7 @@ var arrow_right: Button
 # Otwarte okienko (opis gry, sklep, ...) - dopoki jest, sciezka nie reaguje
 # na przesuwanie i tapniecia.
 var popup: Control
+var shop_scroll: ScrollContainer
 
 # node_sequence[i] = {"kind": "level", "level_idx": int} albo {"kind": "plant", "plant_idx": int}
 var node_sequence: Array = []
@@ -970,7 +971,7 @@ func _build_plant_upgrade(panel: Panel, plant_idx: int) -> void:
 	panel.add_child(info)
 
 	var price := GameState.plant_upgrade_price(plant_idx)
-	var buy_text := Lang.t("maximum") if price < 0 else Lang.f("upgrade_buy", [price])
+	var buy_text := Lang.t("maximum") if price < 0 else ""
 	var buy_btn := _popup_button(buy_text, OK_BTN_COLOR, Vector2(panel.size.x - 330, 526), Vector2(250, 70))
 	buy_btn.disabled = price < 0 or GameState.rubies < price
 	buy_btn.add_theme_font_size_override("font_size", 20)
@@ -979,10 +980,9 @@ func _build_plant_upgrade(panel: Panel, plant_idx: int) -> void:
 		if GameState.buy_plant_upgrade(plant_idx):
 			ruby_label.text = str(GameState.rubies)
 			_show_my_plants(plant_idx))
+	if price >= 0:
+		UiIcons.price_button(buy_btn, Lang.t("upgrade_short"), price, UiIcons.CURRENCY_RUBIES, 22)
 	panel.add_child(buy_btn)
-	var ruby := UiIcons.ruby(40)
-	ruby.position = Vector2(panel.size.x - 70, 541)
-	panel.add_child(ruby)
 
 # Oferta "za reklame": zamiast reklamy gra pokazuje napis, a potem daje nagrode.
 func _on_ad_offer_pressed() -> void:
@@ -991,72 +991,146 @@ func _on_ad_offer_pressed() -> void:
 		ruby_label.text = str(GameState.rubies)
 		_show_shop())
 
-# Sklep: oferty rubinow z notatek 2026-10-06. Zakupy za pieniadze wymagaja uslug
-# Google Play, wiec na razie to tylko podglad ofert z nieaktywnymi przyciskami.
-# Ponizej lista wszystkiego, co mozna kupic za rubiny i roslimonety.
+# --- Sklep: kolorowe karty w sekcjach, przewijane w pionie ---
+# Oferty za pieniadze wymagaja uslug Google Play, wiec na razie to tylko podglad
+# z nieaktywnymi przyciskami (poza oferta "za reklame").
+const SHOP_CARD_SIZE := Vector2(196, 250)
+const SHOP_CARD_GAP := 14
+const SHOP_RUBY_COLORS := [Color(0.75, 0.3, 0.55), Color(0.8, 0.25, 0.35), Color(0.85, 0.35, 0.2), Color(0.7, 0.2, 0.3), Color(0.55, 0.2, 0.5)]
+const SHOP_COIN_COLORS := [Color(0.85, 0.65, 0.15), Color(0.9, 0.5, 0.15), Color(0.8, 0.35, 0.1)]
+const SHOP_UPGRADE_COLOR := Color(0.25, 0.55, 0.75)
+const SHOP_HELP_COLOR := Color(0.3, 0.65, 0.35)
+# Ile monet na ikonie paczki (1 moneta, stos, worek).
+const SHOP_COIN_PILES := [1, 3, 6]
+
 func _show_shop() -> void:
-	var panel := _open_popup(Vector2(960, 640), Lang.t("shop"))
-	var card_size := Vector2(160, 220)
-	var gap := 22.0
-	var start_x := (panel.size.x - (SHOP_OFFERS.size() * card_size.x + (SHOP_OFFERS.size() - 1) * gap)) / 2.0
+	var keep_scroll := 0
+	if shop_scroll != null and is_instance_valid(shop_scroll) and shop_scroll.is_inside_tree():
+		keep_scroll = shop_scroll.scroll_vertical
+	var panel := _open_popup(Vector2(1120, 670), Lang.t("shop"))
 
+	_build_shop_wallet(panel)
+
+	var list := _scroll_list(panel, Vector2(30, 112), Vector2(panel.size.x - 60, panel.size.y - 130), 10)
+	shop_scroll = list.get_parent()
+	_shop_section(list, Lang.t("shop_s_rubies"))
+	var flow := _shop_flow(list)
 	for i in range(SHOP_OFFERS.size()):
-		var offer: Dictionary = SHOP_OFFERS[i]
-		var card := Panel.new()
-		card.position = Vector2(start_x + i * (card_size.x + gap), 70)
-		card.size = card_size
-		card.add_theme_stylebox_override("panel", UiIcons.round_style(Color(1.0, 0.98, 0.92), 14))
-		panel.add_child(card)
+		_build_ruby_card(flow, i)
 
-		var amount := _popup_label(str(offer["rubies"]), 34)
-		amount.position = Vector2(10, 30)
-		amount.size = Vector2(76, 50)
-		amount.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		card.add_child(amount)
-		var ruby := UiIcons.ruby(48)
-		ruby.position = Vector2(94, 32)
-		card.add_child(ruby)
+	_shop_section(list, Lang.t("shop_s_coins"))
+	flow = _shop_flow(list)
+	for i in range(GameState.COIN_PACKS.size()):
+		_build_coin_pack_card(flow, i)
 
-		var price: String = Lang.t("ad") if offer.get("ad", false) else offer["price"]
-		var price_btn := _popup_button(price, Color(0.3, 0.5, 0.75), Vector2(14, card_size.y - 84), Vector2(card_size.x - 28, 64))
-		price_btn.add_theme_font_size_override("font_size", 24 if price.length() < 7 else 19)
-		price_btn.disabled = true
-		if offer.get("ad", false):
-			price_btn.disabled = not GameState.is_ad_offer_ready()
-			if price_btn.disabled:
-				price_btn.text = Lang.t("tomorrow")
-			price_btn.pressed.connect(_on_ad_offer_pressed)
-		card.add_child(price_btn)
+	_shop_section(list, Lang.t("shop_s_upgrades"))
+	flow = _shop_flow(list)
+	_build_upgrade_cards(flow)
+	_list_note(list, Lang.t("shop_upgrades_note"))
+	_list_note(list, Lang.f("shop_rent_note", [GameState.RENT_SLOT_RUBIES]))
 
-	var info := _popup_label(Lang.f("shop_you_have", [GameState.rubies, GameState.plant_coins]), 20)
-	info.position = Vector2(0, 294)
-	info.size = Vector2(panel.size.x, 34)
-	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info.add_theme_color_override("font_color", Color(0.5, 0.3, 0.2))
-	panel.add_child(info)
+	_shop_section(list, Lang.t("shop_s_help"))
+	flow = _shop_flow(list)
+	_build_help_cards(flow)
+	_list_note(list, Lang.t("shop_addon_help_note"))
+	shop_scroll.set_deferred("scroll_vertical", keep_scroll)
 
-	var list := _scroll_list(panel, Vector2(30, 334), Vector2(panel.size.x - 60, panel.size.y - 350), 8)
-	_build_ruby_offers(list)
-	_build_coin_offers(list)
+# Rubiny i roslimonety gracza z ikonami, pod tytulem sklepu.
+func _build_shop_wallet(panel: Panel) -> void:
+	var row := HBoxContainer.new()
+	row.position = Vector2(0, 62)
+	row.size = Vector2(panel.size.x, 40)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(row)
+	for pair in [[UiIcons.CURRENCY_RUBIES, GameState.rubies], [UiIcons.CURRENCY_COINS, GameState.plant_coins]]:
+		row.add_child(UiIcons.currency_icon(pair[0], 34))
+		row.add_child(_popup_label(str(pair[1]), 26))
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(26, 0)
+		row.add_child(gap)
 
-# Wiersz listy zakupow: opis i przycisk z cena. Nieaktywny przycisk, gdy kupno
-# nie jest teraz mozliwe; "on_buy" zwraca true po udanym zakupie.
-func _add_shop_row(list: VBoxContainer, text: String, price_text: String, price_icon: Control, enabled: bool, on_buy: Callable) -> void:
-	var row := Panel.new()
-	row.custom_minimum_size = Vector2(list.custom_minimum_size.x, 74)
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	row.add_theme_stylebox_override("panel", UiIcons.round_style(Color(1.0, 0.98, 0.92), 12))
-	list.add_child(row)
+func _shop_section(list: VBoxContainer, text: String) -> void:
+	var label := _popup_label(text, 28)
+	label.add_theme_color_override("font_color", Color(0.45, 0.28, 0.12))
+	list.add_child(label)
 
-	var label := _popup_label(text, 19)
-	label.position = Vector2(14, 0)
-	UiIcons.wrap_label(label, Vector2(row.custom_minimum_size.x - 360, 74))
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(label)
+func _shop_flow(list: VBoxContainer) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.custom_minimum_size = Vector2(list.custom_minimum_size.x, 0)
+	flow.add_theme_constant_override("h_separation", SHOP_CARD_GAP)
+	flow.add_theme_constant_override("v_separation", SHOP_CARD_GAP)
+	flow.mouse_filter = Control.MOUSE_FILTER_PASS
+	list.add_child(flow)
+	return flow
 
-	var btn := _popup_button(price_text, OK_BTN_COLOR, Vector2(row.custom_minimum_size.x - 330, 6), Vector2(270, 62))
-	btn.add_theme_font_size_override("font_size", 18)
-	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+# Karta oferty: kolorowe tlo z jasnym polyskiem u gory, duza ikona, naglowek,
+# opcjonalna wstazka. Zwraca karte; przycisk dodaje wywolujacy.
+func _shop_card(flow: Control, color: Color, icon: Control, headline: String, title: String, ribbon := "") -> Panel:
+	var card := Panel.new()
+	card.custom_minimum_size = SHOP_CARD_SIZE
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	var sb := UiIcons.round_style(color, 18)
+	sb.set_border_width_all(4)
+	sb.border_color = color.darkened(0.35)
+	card.add_theme_stylebox_override("panel", sb)
+	flow.add_child(card)
+
+	var shine := Panel.new()
+	shine.position = Vector2(4, 4)
+	shine.size = Vector2(SHOP_CARD_SIZE.x - 8, 110)
+	shine.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shine_sb := UiIcons.round_style(color.lightened(0.45), 14)
+	shine_sb.corner_radius_bottom_left = 40
+	shine_sb.corner_radius_bottom_right = 40
+	shine_sb.bg_color.a = 0.45
+	shine.add_theme_stylebox_override("panel", shine_sb)
+	card.add_child(shine)
+
+	icon.position = Vector2((SHOP_CARD_SIZE.x - icon.size.x) / 2.0, 34 + (76 - icon.size.y) / 2.0)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(icon)
+
+	if headline != "":
+		var head := _popup_label(headline, 34)
+		head.add_theme_color_override("font_color", Color(1, 1, 1))
+		head.add_theme_color_override("font_outline_color", color.darkened(0.5))
+		head.add_theme_constant_override("outline_size", 6)
+		head.position = Vector2(0, 118)
+		head.size = Vector2(SHOP_CARD_SIZE.x, 44)
+		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card.add_child(head)
+	if title != "":
+		var text := _popup_label(title, 15)
+		text.add_theme_color_override("font_color", Color(1, 1, 1))
+		text.position = Vector2(10, 114)
+		UiIcons.wrap_label(text, Vector2(SHOP_CARD_SIZE.x - 20, 66))
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		card.add_child(text)
+
+	if ribbon != "":
+		var band := Label.new()
+		band.text = ribbon
+		band.position = Vector2(-4, 8)
+		band.size = Vector2(SHOP_CARD_SIZE.x + 8, 26)
+		band.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		band.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		band.add_theme_font_size_override("font_size", 15)
+		band.add_theme_color_override("font_color", Color(0.25, 0.1, 0.0))
+		band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var band_sb := UiIcons.round_style(Color(1.0, 0.85, 0.2), 6)
+		band_sb.border_width_bottom = 3
+		band_sb.border_color = Color(0.8, 0.5, 0.05)
+		band.add_theme_stylebox_override("normal", band_sb)
+		card.add_child(band)
+	return card
+
+# Przycisk z cena na dole karty. "on_buy" zwraca true po udanym zakupie.
+func _shop_buy_button(card: Panel, cost: int, currency: String, enabled: bool, on_buy: Callable) -> Button:
+	var btn := _popup_button("", OK_BTN_COLOR, Vector2(12, SHOP_CARD_SIZE.y - 68), Vector2(SHOP_CARD_SIZE.x - 24, 56))
+	UiIcons.price_button(btn, "", cost, currency, 26)
 	btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.disabled = not enabled
 	btn.pressed.connect(func():
@@ -1064,64 +1138,110 @@ func _add_shop_row(list: VBoxContainer, text: String, price_text: String, price_
 			ruby_label.text = str(GameState.rubies)
 			coin_label.text = str(GameState.plant_coins)
 			_show_shop())
-	row.add_child(btn)
-	price_icon.position = Vector2(row.custom_minimum_size.x - 50, 19)
-	row.add_child(price_icon)
+	card.add_child(btn)
+	return btn
 
-func _list_note(list: VBoxContainer, text: String) -> void:
-	var note := _popup_label(text, 18)
-	note.custom_minimum_size = Vector2(list.custom_minimum_size.x, 30)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(note)
+# Przycisk bez ceny w walucie (kupione, maksimum, za reklame, prawdziwe pieniadze).
+func _shop_plain_button(card: Panel, text: String, color: Color, enabled: bool) -> Button:
+	var btn := _popup_button(text, color, Vector2(12, SHOP_CARD_SIZE.y - 68), Vector2(SHOP_CARD_SIZE.x - 24, 56))
+	btn.add_theme_font_size_override("font_size", 22 if text.length() < 8 else 18)
+	btn.mouse_filter = Control.MOUSE_FILTER_PASS
+	btn.disabled = not enabled
+	card.add_child(btn)
+	return btn
 
-func _build_ruby_offers(list: VBoxContainer) -> void:
-	list.add_child(_popup_label(Lang.t("for_rubies"), 24))
-	var limit_price := GameState.next_fertilizer_limit_price()
-	if limit_price < 0:
-		_add_shop_row(list, Lang.f("shop_fertilizer_max", [GameState.fertilizer_limit]), Lang.t("maximum"), UiIcons.ruby(36), false, func(): return false)
+func _build_ruby_card(flow: Control, i: int) -> void:
+	var offer: Dictionary = SHOP_OFFERS[i]
+	var card := _shop_card(flow, SHOP_RUBY_COLORS[i % SHOP_RUBY_COLORS.size()], UiIcons.ruby(76), str(offer["rubies"]), "")
+	if offer.get("ad", false):
+		var ready := GameState.is_ad_offer_ready()
+		var btn := _shop_plain_button(card, Lang.t("ad") if ready else Lang.t("tomorrow"), Color(0.3, 0.5, 0.75), ready)
+		btn.pressed.connect(_on_ad_offer_pressed)
 	else:
-		_add_shop_row(list, Lang.f("shop_fertilizer", [GameState.fertilizer_limit]), Lang.f("buy_for_rubies", [limit_price]), UiIcons.ruby(36),
-			GameState.rubies >= limit_price, GameState.buy_fertilizer_limit)
+		_shop_plain_button(card, offer["price"], Color(0.3, 0.5, 0.75), false)
+
+func _build_coin_pack_card(flow: Control, i: int) -> void:
+	var pack: Dictionary = GameState.COIN_PACKS[i]
+	var best := i == GameState.COIN_PACKS.size() - 1
+	var card := _shop_card(flow, SHOP_COIN_COLORS[i % SHOP_COIN_COLORS.size()], _coin_pile(SHOP_COIN_PILES[i % SHOP_COIN_PILES.size()], 76),
+		"+%d" % pack["coins"], "", Lang.t("shop_best") if best else "")
+	_shop_buy_button(card, pack["rubies"], UiIcons.CURRENCY_RUBIES, GameState.rubies >= pack["rubies"], GameState.buy_coins_pack.bind(i))
+
+# Kilka monet obok siebie - paczki roslimonet.
+func _coin_pile(count: int, icon_size: float) -> Control:
+	var pile := Control.new()
+	pile.size = Vector2(icon_size, icon_size)
+	pile.custom_minimum_size = pile.size
+	var coin_size := icon_size * (0.62 if count > 1 else 0.9)
+	var spots := [Vector2(0.5, 0.5)]
+	if count == 3:
+		spots = [Vector2(0.5, 0.3), Vector2(0.25, 0.68), Vector2(0.75, 0.68)]
+	elif count > 3:
+		spots = [Vector2(0.3, 0.28), Vector2(0.7, 0.28), Vector2(0.15, 0.62), Vector2(0.5, 0.62), Vector2(0.85, 0.62), Vector2(0.5, 0.3)]
+	for k in range(mini(count, spots.size())):
+		var coin := UiIcons.plant_coin(coin_size)
+		coin.position = spots[k] * icon_size - Vector2(coin_size, coin_size) / 2.0
+		coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pile.add_child(coin)
+	return pile
+
+# Ulepszenia za rubiny: limit nawozow i przyspieszenie ogrodu.
+func _build_upgrade_cards(flow: Control) -> void:
+	var limit_price := GameState.next_fertilizer_limit_price()
+	var fert_icon: Control = UiIcons.file_icon("fertilizer", 76)
+	if fert_icon == null:
+		fert_icon = UiIcons.sapling(76)
+	if limit_price < 0:
+		var card := _shop_card(flow, SHOP_UPGRADE_COLOR, fert_icon, "", Lang.f("shop_fertilizer_max", [GameState.fertilizer_limit]))
+		_shop_plain_button(card, Lang.t("maximum"), OK_BTN_COLOR, false)
+	else:
+		var card := _shop_card(flow, SHOP_UPGRADE_COLOR, fert_icon, "", Lang.f("shop_fertilizer", [GameState.fertilizer_limit]))
+		_shop_buy_button(card, limit_price, UiIcons.CURRENCY_RUBIES, GameState.rubies >= limit_price, GameState.buy_fertilizer_limit)
 
 	var plot := GameState.soonest_growing_plot()
-	var rush_text := Lang.t("shop_rush") if plot >= 0 else Lang.t("shop_rush_none")
-	_add_shop_row(list, rush_text, Lang.f("buy_for_rubies", [GameState.GARDEN_RUSH_RUBIES]), UiIcons.ruby(36),
+	var rush_icon: Control = UiIcons.texture_from(UiIcons.GARDEN_STAGE_TEXTURES[1], 76)
+	if rush_icon == null:
+		rush_icon = UiIcons.sapling(76)
+	var rush_card := _shop_card(flow, Color(0.3, 0.6, 0.55), rush_icon, "", Lang.t("shop_rush") if plot >= 0 else Lang.t("shop_rush_none"))
+	_shop_buy_button(rush_card, GameState.GARDEN_RUSH_RUBIES, UiIcons.CURRENCY_RUBIES,
 		plot >= 0 and GameState.rubies >= GameState.GARDEN_RUSH_RUBIES,
 		func():
 			var bought := GameState.rush_plot(plot)
 			GameState.mark_ready_plots()
 			return bought)
 
-	_list_note(list, Lang.t("shop_upgrades_note"))
-	_list_note(list, Lang.f("shop_rent_note", [GameState.RENT_SLOT_RUBIES]))
-
-# Pomoce do wydarzen widac wszystkie, ale kupic mozna tylko te z biezacego.
-func _build_coin_offers(list: VBoxContainer) -> void:
-	list.add_child(_popup_label(Lang.t("for_coins"), 24))
-	var current := GameState.current_event()
-	for event in EventData.ROTATION:
-		var is_current: bool = not current.is_empty() and event["id"] == current["id"]
+# Pomoc tylko biezacego wydarzenia (i jego dodatki: wymiana z podgladem, prezent)
+# oraz pomoc biezacego dodatku - tej kupuje sie przed etapem, wiec karta jest
+# tylko informacja z nieaktywnym przyciskiem.
+func _build_help_cards(flow: Control) -> void:
+	var event := GameState.current_event()
+	if not event.is_empty():
 		var event_name := Lang.t("event_" + event["id"])
 		if event.has("help"):
-			var help_text := Lang.t("event_%s_help" % event["id"])
 			var cost: int = event["help"]["cost"]
-			if is_current and GameState.event_help_prepaid:
-				_add_shop_row(list, "%s: %s" % [event_name, help_text], Lang.t("bought"), UiIcons.plant_coin(36), false, func(): return false)
+			var card := _shop_card(flow, SHOP_HELP_COLOR, UiIcons.star(76), "", "%s: %s" % [event_name, Lang.t("event_%s_help" % event["id"])])
+			if GameState.event_help_prepaid:
+				_shop_plain_button(card, Lang.t("bought"), OK_BTN_COLOR, false)
 			else:
-				var suffix := "" if is_current else " " + Lang.t("when_event_runs")
-				_add_shop_row(list, "%s: %s%s" % [event_name, help_text, suffix], Lang.f("buy_for_coins", [cost]), UiIcons.plant_coin(36),
-					is_current and GameState.plant_coins >= cost, GameState.buy_event_help)
+				_shop_buy_button(card, cost, UiIcons.CURRENCY_COINS, GameState.plant_coins >= cost, GameState.buy_event_help)
 		if event.get("belt_preview", false):
 			var swap_cost: int = event["preview_swap_cost"]
-			var swap_text := Lang.f("shop_swap", [event_name, GameState.event_swap_credits]) if is_current else Lang.f("shop_swap_later", [event_name])
-			_add_shop_row(list, swap_text, Lang.f("buy_for_coins", [swap_cost]), UiIcons.plant_coin(36),
-				is_current and GameState.plant_coins >= swap_cost, GameState.buy_swap_credit)
-		if event.get("shared_garden", false):
-			var ready: bool = is_current and GameState.is_shared_garden_on()
-			var gift_text := Lang.f("shop_gift", [GameState.shared_gift_credits]) if ready else Lang.t("shop_gift_later")
-			_add_shop_row(list, gift_text, Lang.f("buy_for_coins", [EventData.GIFT_COST]), UiIcons.plant_coin(36),
-				ready and GameState.plant_coins >= EventData.GIFT_COST, GameState.buy_gift_credit)
-	_list_note(list, Lang.t("shop_addon_help_note"))
+			var swap_card := _shop_card(flow, SHOP_HELP_COLOR, UiIcons.match_event(76), "", Lang.f("shop_swap", [event_name, GameState.event_swap_credits]))
+			_shop_buy_button(swap_card, swap_cost, UiIcons.CURRENCY_COINS, GameState.plant_coins >= swap_cost, GameState.buy_swap_credit)
+		if event.get("shared_garden", false) and GameState.is_shared_garden_on():
+			var gift_card := _shop_card(flow, SHOP_HELP_COLOR, UiIcons.sapling(76), "", Lang.f("shop_gift", [GameState.shared_gift_credits]))
+			_shop_buy_button(gift_card, EventData.GIFT_COST, UiIcons.CURRENCY_COINS, GameState.plant_coins >= EventData.GIFT_COST, GameState.buy_gift_credit)
+	var addon := GameState.rotation_entry(AddonData.KIND_ADDON)
+	if addon.has("help"):
+		var addon_card := _shop_card(flow, Color(0.55, 0.45, 0.75), UiIcons.addon(76), "", "%s: %s" % [Lang.t("addon_" + addon["id"]), AddonData.help_text(addon)])
+		_shop_buy_button(addon_card, addon["help"]["cost"], UiIcons.CURRENCY_COINS, false, func(): return false)
+
+func _list_note(list: VBoxContainer, text: String) -> void:
+	var note := _popup_label(text, 17)
+	note.custom_minimum_size = Vector2(list.custom_minimum_size.x, 30)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.mouse_filter = Control.MOUSE_FILTER_PASS
+	list.add_child(note)
 
 # --- Ustawienia: jezyk konta ---
 func _show_settings() -> void:

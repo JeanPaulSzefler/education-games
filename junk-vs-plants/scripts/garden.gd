@@ -227,6 +227,18 @@ func _build_tools() -> void:
 	water_btn.pressed.connect(func(): _select_tool(TOOL_WATER))
 	tools_layer.add_child(water_btn)
 
+	# Przywolanie pszczolki za rubiny: nieaktywne, gdy pszczolka juz jest.
+	var summon_btn := _button("", TOOL_COLOR, Vector2(TOOL_X, 495), Vector2(TOOL_SIZE.x, 84))
+	UiIcons.price_button(summon_btn, Lang.t("summon_bee"), GameState.BEE_SUMMON_RUBIES, UiIcons.CURRENCY_RUBIES, 22, 26.0, true)
+	summon_btn.disabled = GameState.is_bee_here() or GameState.rubies < GameState.BEE_SUMMON_RUBIES
+	summon_btn.pressed.connect(func():
+		if GameState.summon_bee():
+			message_label.text = Lang.t("garden_bee_summoned")
+			_refresh()
+			if bee == null:
+				_spawn_bee())
+	tools_layer.add_child(summon_btn)
+
 func _select_tool(new_tool: String) -> void:
 	tool = TOOL_NONE if tool == new_tool else new_tool
 	if tool == TOOL_SAPLING and GameState.saplings <= 0:
@@ -410,6 +422,7 @@ func _spawn_bee() -> void:
 	bee.add_child(UiIcons.bee(BEE_SIZE))
 	bee.pressed.connect(func(): _select_tool(TOOL_BEE))
 	add_child(bee)
+	_build_tools()
 	bee_tween = bee.create_tween()
 	bee_tween.set_loops()
 	bee_tween.tween_property(bee, "position:x", PLOTS_X + 3.0 * PLOT_SIZE.x, 6.0).set_trans(Tween.TRANS_SINE)
@@ -466,6 +479,7 @@ func _show_rush_popup(i: int) -> void:
 	panel.add_child(no_btn)
 
 	var yes_btn := _button(Lang.t("rush"), OK_BTN_COLOR, Vector2(panel.size.x - 290, 190), Vector2(240, 70))
+	UiIcons.price_button(yes_btn, Lang.t("rush"), GameState.GARDEN_RUSH_RUBIES, UiIcons.CURRENCY_RUBIES, 24)
 	yes_btn.disabled = GameState.rubies < GameState.GARDEN_RUSH_RUBIES
 	yes_btn.pressed.connect(func():
 		_close_popup()

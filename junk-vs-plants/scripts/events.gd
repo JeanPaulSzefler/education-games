@@ -166,11 +166,13 @@ func _on_stage_pressed(event: Dictionary, stage: int) -> void:
 	play_btn.pressed.connect(func(): _start_stage(event, stage, false))
 	panel.add_child(play_btn)
 
-	var help_text: String = Lang.t("help_use_bought") if GameState.event_help_prepaid else Lang.f("help_buy", [help["cost"]])
+	var help_text: String = Lang.t("help_use_bought") if GameState.event_help_prepaid else ""
 	var help_btn := _button(help_text, HELP_BTN_COLOR, Vector2(370, 170), Vector2(300, 80))
 	help_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_btn.add_theme_font_size_override("font_size", 20)
 	help_btn.disabled = not GameState.event_help_prepaid and GameState.plant_coins < help["cost"]
+	if not GameState.event_help_prepaid:
+		UiIcons.price_button(help_btn, Lang.t("buy_and_play"), help["cost"], UiIcons.CURRENCY_COINS, 20)
 	help_btn.pressed.connect(func(): _start_stage(event, stage, true))
 	panel.add_child(help_btn)
 

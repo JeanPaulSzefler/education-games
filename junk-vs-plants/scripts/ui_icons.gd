@@ -164,13 +164,109 @@ static func round_style(color: Color, radius: int) -> StyleBoxFlat:
 	sb.set_corner_radius_all(radius)
 	return sb
 
-# Przycisk o jednolitym, zaokraglonym tle (jasniejszy pod kursorem, ciemniejszy
-# po nacisnieciu, wyblakly gdy nieaktywny).
+# Wysokosc "spodu" przycisku i o ile zjezdza zawartosc po nacisnieciu.
+const BUTTON_BASE := 6
+const BUTTON_PRESS_SHIFT := 4
+const CURRENCY_COINS := "coins"
+const CURRENCY_RUBIES := "rubies"
+
+# Wypukly przycisk w stylu Duolingo: ciemniejszy spod (dolna krawedz), po
+# nacisnieciu zawartosc zjezdza w dol a spod znika, po puszczeniu krotkie
+# sprezyste odbicie. Gdy nieaktywny - plaski i wyblakly. Rozmiar zewnetrzny
+# przycisku sie nie zmienia, tekst zostaje na srodku.
 static func style_button(btn: Button, color: Color, radius: int) -> void:
+	btn.add_theme_stylebox_override("normal", _raised_style(color, radius))
+	btn.add_theme_stylebox_override("hover", _raised_style(color.lightened(0.1), radius))
+	btn.add_theme_stylebox_override("pressed", _pressed_style(color.darkened(0.1), radius))
+	var off := round_style(color.lerp(Color(0.6, 0.6, 0.6), 0.6), radius)
+	off.content_margin_bottom = BUTTON_BASE
+	btn.add_theme_stylebox_override("disabled", off)
+	_hook_press_bounce(btn, 0.96)
+
+# Wariant lekki dla malych kafelkow (np. rosliny w pasku walki): bez spodu i
+# bez zmiany wysokosci, tylko lekkie sciemnienie i drobne cofniecie skali.
+static func style_tile_button(btn: Button, color: Color, radius: int) -> void:
 	btn.add_theme_stylebox_override("normal", round_style(color, radius))
 	btn.add_theme_stylebox_override("hover", round_style(color.lightened(0.1), radius))
 	btn.add_theme_stylebox_override("pressed", round_style(color.darkened(0.15), radius))
 	btn.add_theme_stylebox_override("disabled", round_style(color.lerp(Color(0.6, 0.6, 0.6), 0.6), radius))
+	_hook_press_bounce(btn, 0.97)
+
+static func _raised_style(color: Color, radius: int) -> StyleBoxFlat:
+	var sb := round_style(color, radius)
+	sb.border_width_bottom = BUTTON_BASE
+	sb.border_color = color.darkened(0.35)
+	return sb
+
+static func _pressed_style(color: Color, radius: int) -> StyleBoxFlat:
+	var sb := round_style(color, radius)
+	sb.content_margin_top = BUTTON_PRESS_SHIFT
+	sb.content_margin_bottom = 0
+	return sb
+
+# Skala przy nacisnieciu i sprezyste odbicie po puszczeniu (pivot w srodku).
+static func _hook_press_bounce(btn: Button, press_scale: float) -> void:
+	if btn.has_meta("jvp_bounce"):
+		return
+	btn.set_meta("jvp_bounce", true)
+	btn.pivot_offset = btn.size / 2.0
+	btn.resized.connect(func(): btn.pivot_offset = btn.size / 2.0)
+	btn.button_down.connect(func():
+		if btn.disabled:
+			return
+		var tw := btn.create_tween()
+		tw.tween_property(btn, "scale", Vector2(press_scale, press_scale), 0.05))
+	btn.button_up.connect(func():
+		if btn.disabled or not btn.is_inside_tree():
+			btn.scale = Vector2.ONE
+			return
+		var tw := btn.create_tween()
+		tw.tween_property(btn, "scale", Vector2(1.04, 1.04), 0.06).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.06).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+
+# Ikona waluty (roslimoneta albo rubin).
+static func currency_icon(currency: String, size: float) -> Control:
+	return ruby(size) if currency == CURRENCY_RUBIES else plant_coin(size)
+
+# Przycisk zakupu: napis, cena i ikona waluty obok liczby. Zastepuje tekst
+# przycisku (btn.text zostaje pusty), uklad jest wysrodkowany. Gdy "stacked",
+# napis (zawijany) jest nad cena, a nie w jednej linii z nia.
+static func price_button(btn: Button, caption: String, cost: int, currency := CURRENCY_COINS, font_size := 22, icon_size := 30.0, stacked := false) -> void:
+	btn.text = ""
+	var price_row := HBoxContainer.new()
+	price_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	price_row.add_theme_constant_override("separation", 6)
+	price_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var label := Label.new()
+	label.text = str(cost) if stacked or caption == "" else caption + " " + str(cost)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price_row.add_child(label)
+	var icon := currency_icon(currency, icon_size)
+	icon.custom_minimum_size = Vector2(icon_size, icon_size)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price_row.add_child(icon)
+	var holder: Control = price_row
+	if stacked and caption != "":
+		var column := VBoxContainer.new()
+		column.alignment = BoxContainer.ALIGNMENT_CENTER
+		column.add_theme_constant_override("separation", 0)
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var cap := Label.new()
+		cap.text = caption
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cap.add_theme_font_size_override("font_size", maxi(font_size - 4, 12))
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.add_child(cap)
+		column.add_child(price_row)
+		holder = column
+	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_child(holder)
+	var refresh := func(): holder.modulate = Color(1, 1, 1, 0.55) if btn.disabled else Color.WHITE
+	refresh.call()
+	btn.draw.connect(refresh)
 
 # Ikona rosliny (PNG z PlantData.TYPES) w kwadracie icon_size x icon_size.
 static func plant_icon(plant_idx: int, icon_size: float) -> TextureRect:

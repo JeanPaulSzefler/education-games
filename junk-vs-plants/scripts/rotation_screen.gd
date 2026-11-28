@@ -171,10 +171,11 @@ func _on_stage_pressed(stage: int) -> void:
 	play_btn.pressed.connect(func(): _start_stage(stage, false))
 	panel.add_child(play_btn)
 	var cost: int = entry["help"]["cost"]
-	var help_btn := _button(Lang.f("help_buy", [cost]), HELP_BTN_COLOR, Vector2(370, 170), Vector2(300, 80))
+	var help_btn := _button("", HELP_BTN_COLOR, Vector2(370, 170), Vector2(300, 80))
 	help_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_btn.add_theme_font_size_override("font_size", 20)
 	help_btn.disabled = GameState.plant_coins < cost
+	UiIcons.price_button(help_btn, Lang.t("buy_and_play"), cost, UiIcons.CURRENCY_COINS, 20)
 	help_btn.pressed.connect(func(): _start_stage(stage, true))
 	panel.add_child(help_btn)
 
@@ -295,10 +296,11 @@ func _offer_bingo_swap(cell: int) -> void:
 	var no_btn := _button(Lang.t("back"), BACK_COLOR, Vector2(30, 170), Vector2(300, 80))
 	no_btn.pressed.connect(_close_popup)
 	panel.add_child(no_btn)
-	var yes_btn := _button(Lang.f("help_buy_only", [cost]), HELP_BTN_COLOR, Vector2(370, 170), Vector2(300, 80))
+	var yes_btn := _button("", HELP_BTN_COLOR, Vector2(370, 170), Vector2(300, 80))
 	yes_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	yes_btn.add_theme_font_size_override("font_size", 20)
 	yes_btn.disabled = GameState.plant_coins < cost
+	UiIcons.price_button(yes_btn, Lang.t("buy_short"), cost, UiIcons.CURRENCY_COINS, 22)
 	yes_btn.pressed.connect(func():
 		GameState.swap_bingo_task(cell)
 		get_tree().reload_current_scene())
