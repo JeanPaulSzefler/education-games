@@ -284,6 +284,4 @@ Each pair is two simple scenes in the same style, drawn with the same compositio
 
 ---
 
-## Część B — rośliny sezonowe i nowe wydarzenia (do uzupełnienia)
-
-Ta część zostanie dopisana później, w tym samym zadaniu. Nie generuj nic z tej sekcji, dopóki nie pojawi się tutaj treść.
+Część B (rośliny sezonowe i nowe wydarzenia) przeniesiona do zadania 11: `zadania/ZADANIE_11_GRAFIKI_10.md`, prompty w `GRAFIKI_PROMPTY_10.md`.

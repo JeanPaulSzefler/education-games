@@ -325,6 +325,4 @@ Dodano 152 pliki PNG z części A, w tym trzy opcjonalne ikony sklepu i 20 par i
 
 Sprawdzono nazwy, wymiary, przezroczystość i wygląd grafik. Godot 4.7.2 zaimportował wszystkie 152 pliki. Próba uruchomienia 20 scen mini-gier i sprawdzenie pięciu grafik planszy zakończyły się bez błędów ładowania. Test planszy doszedł do `BOARD SMOKE DONE` przed dodaniem grafik i po ich dodaniu. W obu przebiegach silnik zgłosił ten sam wyciek zasobu przy zamknięciu. Po zamknięciu „Połącz kwiaty” silnik zgłosił cztery węzły `TextureRect`, które scena przechowuje poza drzewem w słowniku `art`. Testy przeprowadzono w trybie headless.
 
-## Część B — rośliny sezonowe i nowe wydarzenia (do uzupełnienia)
-
-Ta część zostanie dopisana później, w tym samym zadaniu. Nie wykonuj jej, dopóki nie pojawi się tutaj treść.
+Część B (rośliny sezonowe i nowe wydarzenia) przeniesiona do zadania 11: `ZADANIE_11_GRAFIKI_10.md`, prompty w `../GRAFIKI_PROMPTY_10.md`.
