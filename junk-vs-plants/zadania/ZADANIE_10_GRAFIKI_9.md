@@ -1,6 +1,6 @@
 # Zadanie 10: grafiki do gry Junk vs Plants (część 9, wersja 1.3.0)
 
-**Status: NIEZREALIZOWANE**
+**Status: ZREALIZOWANE (2026-11-28, część A)**
 
 ## Cel
 
@@ -313,15 +313,17 @@ Pliki do zrobienia: 20 par, czyli 40 plików.
 
 ## Lista kontrolna przed commitem
 
-- [ ] Pliki są dokładnie pod ścieżkami i nazwami z tabel.
-- [ ] Rozmiary zgadzają się z tabelami, tła i sceny są bez przezroczystości, sprite'y mają przezroczyste tło.
-- [ ] Na żadnej grafice nie ma tekstu ani znaku wodnego.
-- [ ] Nie dodano plików, których nie ma w tabelach (np. `soap_*`).
-- [ ] Przed aktualizacją statusów `git status` pokazuje tylko nowe pliki PNG z tego zadania.
+- [x] Pliki są dokładnie pod ścieżkami i nazwami z tabel.
+- [x] Rozmiary zgadzają się z tabelami, tła i sceny są bez przezroczystości, sprite'y mają przezroczyste tło.
+- [x] Na żadnej grafice nie ma tekstu ani znaku wodnego.
+- [x] Nie dodano plików, których nie ma w tabelach (np. `soap_*`).
+- [x] Przed aktualizacją statusów `git status` pokazuje tylko nowe pliki PNG z tego zadania.
 
 ## Wynik
 
-_(Uzupełnij po wykonaniu: liczba wygenerowanych plików, pominięte pozycje i powód, potwierdzenie w Godocie.)_
+Dodano 152 pliki PNG z części A, w tym trzy opcjonalne ikony sklepu i 20 par ilustracji do gry „Oszczędzanie energii”. Wszystkie pozycje z tabel są gotowe. Użyto generatora obrazów i osobno rysowanych ilustracji wektorowych wyeksportowanych do PNG. Część B czeka na opisy.
+
+Sprawdzono nazwy, wymiary, przezroczystość i wygląd grafik. Godot 4.7.2 zaimportował wszystkie 152 pliki. Próba uruchomienia 20 scen mini-gier i sprawdzenie pięciu grafik planszy zakończyły się bez błędów ładowania. Test planszy doszedł do `BOARD SMOKE DONE` przed dodaniem grafik i po ich dodaniu. W obu przebiegach silnik zgłosił ten sam wyciek zasobu przy zamknięciu. Po zamknięciu „Połącz kwiaty” silnik zgłosił cztery węzły `TextureRect`, które scena przechowuje poza drzewem w słowniku `art`. Testy przeprowadzono w trybie headless.
 
 ## Część B — rośliny sezonowe i nowe wydarzenia (do uzupełnienia)
 
