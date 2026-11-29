@@ -1533,6 +1533,10 @@ func allows_overlap(wave_idx: int) -> bool:
 func extra_break(wave_idx: int) -> float:
 	return RELAY_EXTRA_BREAK if rules.has("relay") and _relay_starts().has(wave_idx) else 0.0
 
+# Po ile s od startu fali wychodzi pierwszy szkodnik (0 = od razu); tryby moga ten start opoznic.
+func first_spawn_delay() -> float:
+	return 0.0
+
 # --- Ogrodowa poczta: co 30 s (20 s z pomoca) golab zrzuca paczke na losowe pole 0-8.
 # Tap = nagroda; szkodnik, ktory dojdzie do paczki, kradnie ja (main.carry_loot). ---
 func _update_post(delta: float) -> void:

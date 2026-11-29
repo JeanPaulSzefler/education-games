@@ -43,6 +43,9 @@ const INCOMPATIBLE := [
 	[["seasons"], ["shade"]],
 	[["invisible"], ["two_sides"]],
 	[["treasures"], ["post"]],
+	# Slimaki wchodza od strony domu i jedza rosliny od tylu: z Drzewkiem, Zadnymi stratami i Olbrzymami (3x HP slimakow)
+	# bot przegrywa juz etap 1 (balans, Etap 9)
+	[["two_sides"], ["tree", "no_losses", "giants"]],
 ]
 
 # Dopisane przy implementacji (sprawdzone testem tests/MixSmoke.tscn): wydarzenia

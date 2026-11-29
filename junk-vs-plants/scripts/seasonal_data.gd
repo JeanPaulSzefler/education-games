@@ -26,7 +26,7 @@ const MONTHS := {
 	4: {"earth_day": true, "help": "vines_start"},
 	5: {"double_waves": true, "no_wave_overlap": true, "enemy_count": 1.2, "help": "start_water_100"},
 	6: {"darkness": true, "fireflies": {"every": 6.0, "duration": 4.0}, "help": "lantern"},
-	7: {"heat": {"cactus_factor": 0.5, "drop_every": 15.0}, "help": "watering_can"},
+	7: {"heat": {"cactus_factor": 0.7, "drop_every": 10.0}, "help": "watering_can"},
 	8: {"falling_stars": {"min": 10.0, "max": 15.0, "life": 5.0, "value": 30}, "help": "star_magnet"},
 	9: {"bell": {"every": 30.0}, "help": "bell"},
 	10: {"disguise": {"share": 0.6}, "help": "flashlight"},

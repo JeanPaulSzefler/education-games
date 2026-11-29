@@ -196,10 +196,10 @@ const BOSS_RUSH_BREAK := 12.0
 const BOSS_RUSH_WATER := 100
 const HELP_START_WATER := 50
 const HELP_EXTRA_TIME := 20.0
-const RACE_SPARE_TIME := 45.0
+const RACE_SPARE_TIME := 85.0
 const RACE_BOSS_TIME := 30.0
-const RACE_THREE_STARS := 0.45
-const RACE_TWO_STARS := 0.2
+const RACE_THREE_STARS := 0.4
+const RACE_TWO_STARS := 0.15
 const NO_FERTILIZER_LIMIT := 999
 const COIN_DROP_LIFE := 6.0
 const COIN_DROP_VISUAL_SIZE := 44
@@ -1448,7 +1448,7 @@ func _launch_wave() -> void:
 	if modes != null:
 		modes.on_wave_launch(idx, queue)
 	if wave_spawn_queue.is_empty():
-		time_to_next_spawn = 0.0
+		time_to_next_spawn = modes.first_spawn_delay() if modes != null else 0.0
 	wave_spawn_queue.append_array(queue)
 	wave_queue_total = max(1, queue.size())
 	current_wave += 1

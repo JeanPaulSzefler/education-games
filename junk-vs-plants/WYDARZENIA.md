@@ -21,7 +21,7 @@ Każde wydarzenie ma 5 etapów o rosnącej trudności (trudność poziomów 2, 6
 | 8 | Narzucona talia | standardowe | 3 wylosowane rośliny, zawsze z Kaktusem albo Megakaktusem | 40: czwarta roślina do wyboru | – |
 | 9 | Żadnych strat | standardowe | Strata rośliny kończy etap; fale są krótkie (tylko ostatnie 3) | 50: tarcza raz ratuje roślinę | 2 rubiny za ostatni etap |
 | 10 | Wyścig | z taśmy | Limit czasu; 1-3 gwiazdki | 30: 20 sekund więcej | sadzonka za każdą nową gwiazdkę, zamiast 2/2/3/3/4 |
-| 11 | Szalony nawóz | z taśmy | Nawóz co 8 s, bez limitu; wrogowie mają 1,5 raza więcej życia | brak | – |
+| 11 | Szalony nawóz | z taśmy | Nawóz co 8 s, bez limitu; wrogów jest 1,8 raza więcej i mają 4 razy więcej życia, więc bez nawozu trudno wygrać | brak | – |
 | 12 | Boss za bossem | standardowe | Bez zwykłych fal: 2-5 bossów po kolei, każdy silniejszy, 12 s przerwy | 60: 100 kropel między bossami | 3 rubiny za ostatni etap |
 | 13 | Łowy na roślimonety | standardowe | Wrogowie upuszczają monety po 5 (szansa 25%); etapy otwarte od razu. Można tu sadzić razem ze znajomym | brak | sadzonki 2/2/3/3/4 za progi 50/150/300/500/800 monet, zamiast nagród za etapy |
 | 14 | Taśma z podglądem | z taśmy | Widać 3 kolejne rośliny; każdą można raz wymienić za 20 roślimonet | brak | – |
@@ -69,6 +69,7 @@ Pary, które się wykluczają (nie da się ich zmiksować):
 - Nocny ogród nie łączy się z Mgłą ani z Niewidzialnymi śmieciami. Mgła nie łączy się z Niewidzialnymi śmieciami.
 - Boss za bossem nie łączy się z Wielkim sprzątaniem, Żadnych strat, Wąskim gardłem, Kupką za kupką, Łowami na roślimonety, Sztafetą i Pszczelim rojem.
 - Wyścig nie łączy się z Wielkim sprzątaniem, Łowami na roślimonety ani z Ochroną drzewka.
+- Atak z dwóch stron nie łączy się z Ochroną drzewka, Żadnymi stratami ani z Olbrzymami.
 - Ochrona drzewka nie łączy się z Rzeką przez ogród, Sztafetą ani z Wąskim gardłem. Uwolnij zwierzątka nie łączy się ze Sztafetą.
 - Jedna roślinka nie łączy się z Zbieraczem nasion ani ze Sztafetą.
 - Ruchome pasy ziemi nie łączą się z Przesadzaniem roślin ani z Lustrzanym ogrodem. Przesadzanie roślin nie łączy się z Lustrzanym ogrodem.

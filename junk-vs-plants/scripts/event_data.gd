@@ -129,7 +129,7 @@ const ROTATION := [
 	{
 		"id": "crazy_fertilizer", "name": "Szalony nawoz", "planting": "belt",
 		"description": "Nawozy pojawiaja sie bardzo czesto i nie ma ich limitu, ale wrogowie sa mocniejsi.",
-		"fertilizer_every": 8.0, "enemy_hp": 1.5,
+		"fertilizer_every": 8.0, "enemy_hp": 4.0, "enemy_count": 1.8,
 	},
 	{
 		"id": "boss_rush", "name": "Boss za bossem", "planting": "standard",

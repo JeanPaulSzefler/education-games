@@ -17,6 +17,8 @@ const PAIR_RAGE_FACTOR := 2.0
 const PAIR_GAP := 0.55
 const EARTH_PILES := [3, 3, 4, 4, 5]
 const MAY_EXTRA_BREAK := 7.0
+# Dzien Ziemi: tyle kupek najwyzej wypuszcza szkodnika po kazdej fali (kupek bywa wiecej).
+const EARTH_MAX_RELEASE := 2
 const GLOW_FIRST := 3.0
 const HEAT_FIRST := 8.0
 const HEAT_CAN_TIME := 40.0
@@ -118,7 +120,8 @@ func setup() -> void:
 		fortune_label.add_theme_color_override("font_color", Color(0.9, 0.8, 1.0))
 		fortune_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		m.add_child(fortune_label)
-		fortune_next = _roll_fortune(has_help("good_fortune"))
+		# 1. fala zawsze z dobra wrozba (krople albo nawoz); zle moga trafic od 2. fali.
+		fortune_next = _roll_fortune(true)
 		m.between_waves_timer = 6.0
 		_show_fortune()
 	if rules.has("snowballs") and has_help("gloves"):
@@ -203,7 +206,8 @@ func on_wave_launch(idx: int, queue: Array) -> void:
 		m.current_wave += 1
 	if rules.has("fortune"):
 		_apply_fortune(fortune_next, queue)
-		fortune_next = _roll_fortune(false)
+		# Pomoc "good_fortune": wrozby na 2. i 3. fale tez sa dobre.
+		fortune_next = _roll_fortune(has_help("good_fortune") and idx < 2)
 		_show_fortune()
 
 func extra_break(wave_idx: int) -> float:
@@ -212,14 +216,20 @@ func extra_break(wave_idx: int) -> float:
 		extra += MAY_EXTRA_BREAK
 	return extra
 
+# Pierwszy dzwonek: pierwszy szkodnik fali nie wychodzi sam przy starcie fali (czeka na dzwonek).
+func first_spawn_delay() -> float:
+	return 3.0 if rules.has("bell") else super.first_spawn_delay()
+
 func on_wave_end() -> void:
 	super.on_wave_end()
-	if rules.has("earth_day"):
-		# Dzien Ziemi: kazda niezniszczona kupka wypuszcza nowego szkodnika.
+	if rules.has("earth_day") and m.current_wave >= 2:
+		# Dzien Ziemi (od konca 2. fali): niezniszczone kupki wypuszczaja po jednym szkodniku.
 		var released := 0
 		for pile in m.junk_piles.values().duplicate():
 			if pile.has("cage") or pile.has("residue"):
 				continue
+			if released >= EARTH_MAX_RELEASE:
+				break
 			m._spawn_enemy(randi() % 2, pile["row"], m._pile_x(pile))
 			m._animate_pile_release(pile)
 			released += 1
