@@ -9,8 +9,10 @@ func _ready() -> void:
 	GameState.current_profile_id = ""
 	for plant_idx in [0, 3, 9, 22, 24, 25, 4, 11]:
 		await _snail_vs(plant_idx)
-	print("SNAIL CHECK DONE")
-	get_tree().quit(0)
+	print("SNAIL CHECK DONE, failures: %d" % failures)
+	get_tree().quit(1 if failures > 0 else 0)
+
+var failures := 0
 
 func _snail_vs(plant_idx: int) -> void:
 	GameState.clear_event_game()
@@ -39,6 +41,9 @@ func _snail_vs(plant_idx: int) -> void:
 		for p in main.projectiles:
 			if p.get("dir", 1.0) < 0.0:
 				back_shots += 1
+	if main.enemies.has(snail):
+		failures += 1
+		print("FAIL: slimak przezyl obok %s" % PlantData.TYPES[plant_idx]["name"])
 	print("SNAIL vs %s: killed=%s after %.1fs, plant hp %d/%d, back-shot frames %d, snail flip_h=%s" % [
 		PlantData.TYPES[plant_idx]["name"], not main.enemies.has(snail), t, plant["hp"], plant["max_hp"], back_shots, flip])
 	main.queue_free()

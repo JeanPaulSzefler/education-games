@@ -75,7 +75,11 @@ func _texts() -> void:
 		for suffix in ["", "_desc", "_help", "_hint"]:
 			_check(Lang.has("seasonal_m%d%s" % [month, suffix]), "brak seasonal_m%d%s" % [month, suffix])
 		_check(UiIcons.seasonal_icon("month_%d" % month, 40) != null, "ikona miesiaca %d" % month)
+	# Tekst po polsku niezaleznie od jezyka systemu, na ktorym biegnie test.
+	var lang_before := Lang.current
+	Lang.current = 0
 	_check(Lang.t("seasonal_m2") == "Śmieci w parach", "luty = Smieci w parach")
+	Lang.current = lang_before
 	for icon_name in ["seasonal_challenge", "snow_cover", "puddle", "falling_star", "firefly", "pumpkin_flash", "snowball", "disguise_mask", "fortune_ball"]:
 		_check(UiIcons.seasonal_icon(icon_name, 40) != null, "ikona " + icon_name)
 	for key in Lang.all_keys():

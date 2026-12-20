@@ -15,7 +15,7 @@ Poprawki z notatek autorki z 2026-12-20 (plan: `notatki/PLAN_WYKONAWCZY_2026-12-
 - **Pasek roślin:** koszt stoi obok kropli, większą cyfrą (koszt 100 wchodził na kroplę).
 - **Mini-gry:** Od nasionka do drzewa, Lot pszczółki, Żabka na liściach i Wieża z doniczek reagują na dotyk w całym ekranie.
 - **Grządkowe klocki:** klocek, który nigdzie się nie zmieści, jest czerwony; rząd lub kolumna, które znikną, świecą, zanim gracz puści klocek; na grządce widać linie pól.
-- **Róża:** gdy na planszy nie ma śmieci, strzela w kupkę śmieci najbliższą domu.
+- **Róża:** pocisk lecący pod kątem z innego rzędu trafia też śmiecia, który dopiero zszedł ze ścieżki (wcześniej znikał nad żwirem). Gdy na planszy nie ma śmieci, strzela w kupkę śmieci najbliższą domu.
 - **Ogród:** wybrana pszczółka świeci na złoto i pulsuje; czekająca świeci słabiej.
 
 ## Wersja 1.3.0
@@ -130,6 +130,16 @@ junk-vs-plants/
 1. Zainstaluj [Godot](https://godotengine.org/download) — dowolna aktualna wersja 4.x (wersja Standard, nie .NET).
 2. Otwórz Godota → "Import" → wskaż folder `junk-vs-plants` (plik `project.godot`).
 3. Naciśnij F5 (lub przycisk Play), żeby uruchomić grę w oknie na komputerze. Start to ekran wyboru konta, potem przewijana ścieżka poziomów.
+
+## Testy przed każdą wersją
+
+Przed zbudowaniem każdego nowego APK uruchom wszystkie testy automatyczne:
+
+```
+GODOT=<ścieżka do Godota 4.7.x> bash tests/run_all.sh
+```
+
+Skrypt sprawdza składnię wszystkich skryptów i scen oraz uruchamia testy rozgrywki: granicę trawy i żwirowej ścieżki (`PathEdgeCheck` — śmieć tuż przed ścieżką musi dostać obrazenia od każdej strzelającej rośliny, a śmieć na ścieżce nie), ślimaki, Różę i kupki, planszę, wydarzenia, miksowanie i wszystkie 12 miesięcy wyzwania sezonowego (ok. 15 min; `QUICK=1` pomija ten ostatni). Na końcu wypisuje listę `OK` / `FAIL`. Wersję wydaje się tylko wtedy, gdy wszystko jest `OK`. Wyniki bota w etapie 5 wyzwań (`WYGRANA` / `PORAZKA`) są informacją o trudności, a nie błędem testu.
 
 ## Jak zbudować APK na Androida
 

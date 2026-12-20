@@ -2360,7 +2360,12 @@ func _update_homing_projectiles(delta: float) -> void:
 				to_remove.append(proj)
 				break
 		var p: Vector2 = proj["pos"]
-		if not to_remove.has(proj) and (p.x < GRID_LEFT - CELL or p.x > SAFE_X or p.y < GRID_TOP - CELL or p.y > GRID_TOP + ROWS * CELL):
+		# Na sciezce pocisk Rozy znika - chyba ze wlasnie leci do celu, ktory juz zszedl ze
+		# sciezki (lewa krawedz przed SAFE_X): srodek takiego smiecia jest jeszcze nad
+		# zwirem, a pocisk lecacy pod katem z innego rzedu dosiegnalby go dopiero tam.
+		var tracking: bool = (aimed_pile or enemies.has(proj["target"])) and not (enemies.has(proj["target"]) and _is_untouchable(proj["target"]))
+		var off_grass: bool = p.x > SAFE_X and not tracking
+		if not to_remove.has(proj) and (p.x < GRID_LEFT - CELL or off_grass or p.x > GRID_LEFT + COLS * CELL or p.y < GRID_TOP - CELL or p.y > GRID_TOP + ROWS * CELL):
 			to_remove.append(proj)
 	for proj in to_remove:
 		proj["node"].queue_free()

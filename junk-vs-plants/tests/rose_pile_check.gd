@@ -26,4 +26,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 		t += get_process_delta_time()
 	print("ROSE PILE: start hp %d, destroyed=%s after %.1fs, hp now %d, enemies %d" % [hp_start, not main.junk_piles.has(main._cell_key(6, 0)), t, pile["hp"], main.enemies.size()])
-	get_tree().quit(0)
+	var destroyed: bool = not main.junk_piles.has(main._cell_key(6, 0))
+	if not destroyed:
+		print("FAIL: Roza nie zniszczyla kupki bez szkodnikow")
+	print("ROSE PILE CHECK DONE, failures: %d" % (0 if destroyed else 1))
+	get_tree().quit(0 if destroyed else 1)
