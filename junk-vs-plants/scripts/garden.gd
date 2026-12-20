@@ -55,6 +55,8 @@ var timer_labels := {}
 var growth_views := {}
 var bee: Button
 var bee_tween: Tween
+var bee_glow: Panel
+var bee_glow_tween: Tween
 # Pole z pszczolka i ile sekund wzrostu jeszcze nie "minelo" na ekranie.
 var bee_plot := -1
 var bee_boost_left := 0.0
@@ -253,6 +255,7 @@ func _select_tool(new_tool: String) -> void:
 	else:
 		message_label.text = ""
 	_build_tools()
+	_update_bee_glow()
 
 # --- Pola ---
 func _build_plots() -> void:
@@ -419,10 +422,20 @@ func _spawn_bee() -> void:
 	bee.position = Vector2(PLOTS_X, BEE_Y)
 	bee.focus_mode = Control.FOCUS_NONE
 	bee.pivot_offset = bee.size / 2.0
+	# Zlota poswiata za pszczolka (notatki 2026-12-20): slaba, gdy pszczolka czeka,
+	# mocna i pulsujaca, gdy gracz ja wybral - jak podswietlone narzedzia.
+	bee_glow = Panel.new()
+	bee_glow.size = Vector2(BEE_SIZE, BEE_SIZE) * 1.5
+	bee_glow.position = -Vector2(BEE_SIZE, BEE_SIZE) * 0.25
+	bee_glow.pivot_offset = bee_glow.size / 2.0
+	bee_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bee_glow.add_theme_stylebox_override("panel", UiIcons.round_style(Color(1.0, 0.85, 0.2), int(BEE_SIZE * 0.75)))
+	bee.add_child(bee_glow)
 	bee.add_child(UiIcons.bee(BEE_SIZE))
 	bee.pressed.connect(func(): _select_tool(TOOL_BEE))
 	add_child(bee)
 	_build_tools()
+	_update_bee_glow()
 	bee_tween = bee.create_tween()
 	bee_tween.set_loops()
 	bee_tween.tween_property(bee, "position:x", PLOTS_X + 3.0 * PLOT_SIZE.x, 6.0).set_trans(Tween.TRANS_SINE)
@@ -445,7 +458,23 @@ func _use_bee(i: int, state: String) -> void:
 	_build_tools()
 	_fly_bee_to_plot(i)
 
+func _update_bee_glow() -> void:
+	if bee_glow == null or not is_instance_valid(bee_glow):
+		return
+	if bee_glow_tween != null:
+		bee_glow_tween.kill()
+	var chosen := tool == TOOL_BEE
+	bee_glow.modulate.a = 0.9 if chosen else 0.35
+	bee_glow.scale = Vector2.ONE
+	if chosen:
+		bee_glow_tween = bee_glow.create_tween().set_loops()
+		bee_glow_tween.tween_property(bee_glow, "scale", Vector2(1.18, 1.18), 0.45).set_trans(Tween.TRANS_SINE)
+		bee_glow_tween.tween_property(bee_glow, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
+
 func _fly_bee_to_plot(i: int) -> void:
+	if bee_glow != null and is_instance_valid(bee_glow):
+		bee_glow.queue_free()
+	bee_glow = null
 	var visiting := bee
 	bee = null
 	visiting.disabled = true

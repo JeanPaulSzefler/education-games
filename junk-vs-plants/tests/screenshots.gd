@@ -122,6 +122,17 @@ func _take(shot: String) -> void:
 		await _save(shot)
 		game.queue_free()
 		await get_tree().process_frame
+	elif shot == "garden_bee":
+		var garden: Node = load("res://scenes/Garden.tscn").instantiate()
+		add_child(garden)
+		await get_tree().process_frame
+		if garden.bee == null:
+			garden._spawn_bee()
+		garden._select_tool(garden.TOOL_BEE)
+		await _wait(0.6)
+		await _save(shot)
+		garden.queue_free()
+		await get_tree().process_frame
 	elif shot.begins_with("scene:"):
 		var node: Node = load(shot.substr(6)).instantiate()
 		add_child(node)
