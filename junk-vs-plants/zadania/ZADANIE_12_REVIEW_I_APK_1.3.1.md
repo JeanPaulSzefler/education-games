@@ -10,7 +10,7 @@
 ## Repozytorium
 
 - Repozytorium: `JeanPaulSzefler/education-games`, projekt w podfolderze `junk-vs-plants/`.
-- Pull request: z gałęzi `claude/optimistic-meitner-jqoj2z` do `jvp-notatki-2026-10-30`. Numer znajdziesz w zakładce Pull requests (tytuł zaczyna się od „Junk vs Plants 1.3.1”).
+- Pull request: z gałęzi `claude/optimistic-meitner-jqoj2z` do `jvp-notatki-2026-10-30`. Numer: #6 (https://github.com/JeanPaulSzefler/education-games/pull/6).
 - Pracuj na gałęzi pull requesta (`claude/optimistic-meitner-jqoj2z`). Nie scalaj pull requesta, to robi autor.
 
 ## Krok 1. Review
