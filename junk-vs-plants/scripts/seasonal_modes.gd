@@ -40,6 +40,7 @@ const MAY_START_WATER := 100
 
 var month := 0
 var info_label: Label
+var info_box: Panel
 
 # Snieg (1)
 var snow_timer := SNOW_FIRST
@@ -81,12 +82,19 @@ static func is_seasonal(event_rules: Dictionary) -> bool:
 func setup() -> void:
 	super.setup()
 	month = int(rules["seasonal_month"])
+	# Licznik zasad miesiaca (snieg, kaluze, upal, dzwonek...) pod plansza - u gory
+	# zaslanial go pasek fal (przeglad 1.3.1). W listopadzie pod paskiem wrozb.
+	var info_pos := FORTUNE_POS + Vector2(0, FORTUNE_SIZE.y + 6) if rules.has("fortune") else FORTUNE_POS
+	info_box = _bottom_box(info_pos, Vector2(FORTUNE_SIZE.x, 36), Color(0.1, 0.18, 0.3, 0.8), Color(0.55, 0.75, 1.0))
+	info_box.visible = false
 	info_label = Label.new()
-	info_label.position = STATUS_POS + Vector2(0, 26)
-	info_label.add_theme_font_size_override("font_size", 18)
-	info_label.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
+	info_label.size = info_box.size
+	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	info_label.add_theme_font_size_override("font_size", 20)
+	info_label.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
 	info_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	m.add_child(info_label)
+	info_box.add_child(info_label)
 	_say(Lang.t("seasonal_m%d_hint" % month))
 	if rules.has("snow") and has_help("snow_umbrella"):
 		var umbrella := _top_button(Lang.t("sm_umbrella"), m.GRID_LEFT + 150)
@@ -119,15 +127,7 @@ func setup() -> void:
 	if rules.has("fortune"):
 		# Wrozba pod plansza (notatki 2026-12-20): u gory zaslanial ja pasek fal.
 		# Ciemny pasek z napisem w wolnym miejscu pod komunikatami planszy.
-		var box := Panel.new()
-		box.position = FORTUNE_POS
-		box.size = FORTUNE_SIZE
-		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var sb := UiIcons.round_style(Color(0.18, 0.1, 0.3, 0.85), 12)
-		sb.set_border_width_all(2)
-		sb.border_color = Color(0.75, 0.6, 1.0)
-		box.add_theme_stylebox_override("panel", sb)
-		m.add_child(box)
+		var box := _bottom_box(FORTUNE_POS, FORTUNE_SIZE, Color(0.18, 0.1, 0.3, 0.85), Color(0.75, 0.6, 1.0))
 		fortune_label = Label.new()
 		fortune_label.size = FORTUNE_SIZE
 		fortune_label.pivot_offset = FORTUNE_SIZE / 2.0
@@ -182,6 +182,7 @@ func _update_seasonal_status() -> void:
 	var line := "   ".join(parts)
 	if info_label != null:
 		info_label.text = line
+		info_box.visible = line != ""
 
 # --- Mnozniki i zasady postawienia (haki main.gd) ---
 func enemy_speed(e: Dictionary) -> float:
@@ -565,6 +566,19 @@ func _roll_fortune(good: bool) -> String:
 	if good:
 		return ["water", "fertilizer"].pick_random()
 	return FORTUNES.pick_random()
+
+# Ciemny pasek z ramka pod plansza (wrozby, licznik zasad miesiaca).
+func _bottom_box(pos: Vector2, box_size: Vector2, fill: Color, border: Color) -> Panel:
+	var box := Panel.new()
+	box.position = pos
+	box.size = box_size
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := UiIcons.round_style(fill, 12)
+	sb.set_border_width_all(2)
+	sb.border_color = border
+	box.add_theme_stylebox_override("panel", sb)
+	m.add_child(box)
+	return box
 
 func _show_fortune() -> void:
 	if fortune_label != null:

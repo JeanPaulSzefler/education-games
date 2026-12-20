@@ -3,6 +3,20 @@
 Prototyp gry typu tower-defense (na wzór Plants vs Zombies) na Androida.
 Rośliny bronią ogrodu przed falami śmieci-stworów.
 
+## Wersja 1.3.1
+
+Poprawki z notatek autorki z 2026-12-20 (plan: `notatki/PLAN_WYKONAWCZY_2026-12-20.md`).
+
+- **Pociski:** każda strzelająca roślina strzela tym samym pociskiem co Pokrzywa, przekolorowanym na swój kolor (czarny kontur i zielone kreski ruchu zostają). Chryzantema ma okrągły pocisk z cienką czarną obwódką. Pociski znikają na początku żwirowej ścieżki, a wcześniej trafiają śmieci, które już z niej zeszły.
+- **Atak z dwóch stron:** roślina strzelająca, która ma ślimaka za sobą (do 3 pól), strzela w obie strony naraz, w każdą o połowę słabiej. Podmuch odpycha ślimaki w stronę domu. Ślimaki patrzą w stronę, w którą idą.
+- **Wyzwanie sezonowe:** wróżby i liczniki zasad miesiąca (śnieg, kałuże, upał, dzwonek, rękawice) są pod planszą, a nie na pasku fal. Ikona wyzwania stoi w rzędzie ikon, na lewo od Ogrodu.
+- **Sortowanie śmieci:** kolor pojemnika ma każda roślina oprócz dających wodę i widać go jako tło jej kafelka w pasku.
+- **Wybór roślin:** wybrana roślina ma grubą złotą ramkę z poświatą i jest lekko powiększona.
+- **Pasek roślin:** koszt stoi obok kropli, większą cyfrą (koszt 100 wchodził na kroplę).
+- **Mini-gry:** Od nasionka do drzewa, Lot pszczółki, Żabka na liściach i Wieża z doniczek reagują na dotyk w całym ekranie.
+- **Grządkowe klocki:** klocek, który nigdzie się nie zmieści, jest czerwony; rząd lub kolumna, które znikną, świecą, zanim gracz puści klocek; na grządce widać linie pól.
+- **Ogród:** wybrana pszczółka świeci na złoto i pulsuje; czekająca świeci słabiej.
+
 ## Wersja 1.3.0
 
 Najważniejsze zmiany dla gracza. Szczegóły zasad wydarzeń, dodatków i wyzwania sezonowego: `WYDARZENIA.md`.

@@ -818,17 +818,21 @@ func _build_plant_bar() -> void:
 		var tile := _build_tile(y, pt["texture"])
 		tile["plant_idx"] = plant_idx
 
-		# Koszt: liczba na tle malej ikonki kropli, przy prawej krawedzi kafelka.
-		var cost_icon := _make_sprite(WATER_DROP_TEXTURE, 34)
-		cost_icon.position = Vector2(TILE_WIDTH - 66, (tile_height - 34) / 2.0)
+		# Koszt: mala kropla i obok niej liczba, przy prawej krawedzi kafelka (liczba
+		# na samej kropli byla nieczytelna, a trzycyfrowa wychodzila poza nia - 1.3.1).
+		var cost_icon := _make_sprite(WATER_DROP_TEXTURE, 30)
+		cost_icon.position = Vector2(TILE_WIDTH - 98, (tile_height - 30) / 2.0)
 		tile["button"].add_child(cost_icon)
 
 		var cost_label := Label.new()
 		cost_label.text = str(pt["cost"])
-		cost_label.position = Vector2(TILE_WIDTH - 66, (tile_height - 24) / 2.0)
-		cost_label.size = Vector2(34, 24)
-		cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cost_label.add_theme_font_size_override("font_size", 15)
+		cost_label.position = Vector2(TILE_WIDTH - 66, (tile_height - 30) / 2.0)
+		cost_label.size = Vector2(56, 30)
+		cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		cost_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cost_label.add_theme_font_size_override("font_size", 21)
+		cost_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		cost_label.add_theme_constant_override("outline_size", 5)
 		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tile["button"].add_child(cost_label)
 
