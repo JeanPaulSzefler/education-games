@@ -1,7 +1,7 @@
 # Plan wykonawczy — wersja 1.3.1 (notatki z 2026-12-20)
 
 Źródło: `JvP_notatki_20261220_transkrypcja.md`. Plan dotyczy wersji 1.3.0 (gałąź `jvp-notatki-2026-10-30`, commit `b841328`).
-Przy każdym punkcie jest wskazane miejsce w kodzie, w którym siedzi problem. Rzeczy, których notatki nie rozstrzygają, są oznaczone **[DO POTWIERDZENIA]** razem z przyjętym założeniem — plan da się wykonać z tymi założeniami, ale autorka może je zmienić przed startem.
+Przy każdym punkcie jest wskazane miejsce w kodzie, w którym siedzi problem. Wszystkie otwarte kwestie autorka rozstrzygnęła 2026-12-20 (sekcja „Odpowiedzi autorki” na końcu), więc plan wykonuje się bez dodatkowych pytań.
 
 Zasady ogólne (jak w 1.3.0):
 - Każdy nowy lub zmieniony tekst w 7 językach (`scripts/i18n/*.gd`).
@@ -40,8 +40,10 @@ Teraz: biały kolor oznacza grafikę Pokrzywy (`THORN_TEXTURE`), każdy inny kol
 ### 2.1 Rośliny muszą umieć bić ślimaki od tyłu
 Teraz: ślimaki wchodzą z lewej (od domu) i jedzą rośliny od tyłu. Rośliny strzelające strzelają tylko w prawo, więc ślimaka w praktyce zabija tylko Ognioroślinka (komentarz przy `spawn_snail`, ok. linii 1390). Kukurydza nawet strzela, gdy w rzędzie jest ślimak (`_find_enemy_in_row` go znajduje), ale pocisk leci w prawo — strata strzału.
 
-Zmiana **[DO POTWIERDZENIA: założenie — rośliny „odwracają się” do ślimaka]**:
-- Każda roślina strzelająca w trybie `two_sides`: jeśli w jej rzędzie, za nią, w odległości do 3 pól jest ślimak, strzela w lewo (pocisk z tym samym kształtem i kolorem, lustrzany, leci w lewo, znika na lewej krawędzi planszy). Pierwszeństwo ma ślimak, który ją gryzie albo jest bliżej; gdy za nią nie ma ślimaka, strzela w prawo jak dotąd. Grafika rośliny na czas strzału odwraca się (`flip_h`) i wraca.
+Zmiana (ustalone z autorką 2026-12-20):
+- Każda roślina strzelająca w trybie `two_sides`: gdy w jej rzędzie, za nią, w odległości do 3 pól jest ślimak, strzela **w obie strony naraz**, bez odwracania się. Każdy z dwóch pocisków ma **połowę** zwykłych obrażeń, więc łącznie roślina zadaje tyle samo co normalnie. Pocisk w lewo ma ten sam kształt i kolor, jest lustrzany i znika na lewej krawędzi planszy.
+- Gdy za rośliną nie ma ślimaka, strzela tylko w prawo, z pełną siłą, jak dotąd. Gdy jest ślimak za nią, a przed nią nikogo — też strzela w obie strony po połowie (pocisk w prawo leci pusty; tak wynika z zasady „zawsze tyle samo co normalnie”).
+- Aronia: salwa w obie strony, w każdą połowa pocisków/obrażeń; obecne `volley_back` (cały ładunek do tyłu) zastąpić tą zasadą.
 - `_find_enemy_in_row` przy wyborze celu dla strzału w prawo pomija ślimaki (koniec „pustych” strzałów).
 - Brokuł: już łapie ślimaka do 1 pola za sobą (`_find_melee_target`) — sprawdzić w grze, czy bije; jeśli nie, poprawić zasięg.
 - Róża: celuje w śmiecia najbliżej domu, więc zwykle w ślimaka — sprawdzić; dopuszczalne.
@@ -101,15 +103,14 @@ Wyniki zapisać w tabeli w `notatki/PRZEGLAD_SEZONOWY_1.3.1.md` (miesiąc, co sp
 
 ## Etap 7. Grządkowe klocki (`scripts/minigames/bed_blocks.gd`)
 1. **Klocek bez miejsca na czerwono**: w podajniku każdy klocek, który nie mieści się nigdzie na planszy (`_piece_fits_anywhere` = false), rysowany na czerwono / przyciemniony z czerwoną ramką i nie da się go podnieść. Stan przeliczany po każdym położeniu klocka.
-2. **Podgląd zbioru**: gdy gracz trzyma klocek nad planszą w miejscu, gdzie da się go położyć, a położenie zapełniłoby rząd albo kolumnę — ten rząd/kolumna podświetla się (jasny, pulsujący kolor klocka), zanim gracz puści palec. Obok obecnego „ducha” klocka (`ghost`, ok. linii 283).
+2. **Podgląd zbioru** (potwierdzone 2026-12-20): gdy gracz trzyma klocek nad planszą w miejscu, gdzie da się go położyć, a położenie zapełniłoby rząd albo kolumnę — ten rząd/kolumna podświetla się (jasny, pulsujący kolor klocka), zanim gracz puści palec. Obok obecnego „ducha” klocka (`ghost`, ok. linii 283).
 3. **Linie pól**: na pustej planszy widać kratki 8x8 — cienkie, jaśniejsze linie między polami i lekko ciemniejsze tło pustych pól, żeby było widać, ile miejsca zostało.
 
 ---
 
 ## Etap 8. Pszczółka w ogrodzie podświetlona (`garden.gd`)
-- **[DO POTWIERDZENIA: której pszczoły dotyczy]** Przyjęte założenie: chodzi o pszczółkę latającą w ogrodzie. Gdy gracz ją tapnie (narzędzie `TOOL_BEE`), ma się podświetlić tak jak wybrane sadzonka i konewka — złota poświata wokół pszczółki i lekkie pulsowanie, dopóki gracz nie wybierze roślinki. Dodatkowo, gdy pszczółka jest dostępna, delikatnie świeci, żeby było widać, że można jej użyć.
+- Chodzi o pszczółkę latającą w ogrodzie (potwierdzone 2026-12-20). Gdy gracz ją tapnie (narzędzie `TOOL_BEE`), ma się podświetlić tak jak wybrane sadzonka i konewka — złota poświata wokół pszczółki i lekkie pulsowanie, dopóki gracz nie wybierze roślinki. Dodatkowo, gdy pszczółka jest dostępna, delikatnie świeci, żeby było widać, że można jej użyć.
 - Teraz `_select_tool` podświetla przyciski narzędzi (`_build_tools`), ale pszczółka jest osobnym przyciskiem (`_spawn_bee`) i nie dostaje podświetlenia.
-- Jeśli autorce chodziło o inną pszczołę (np. przycisk „Przywołaj pszczółkę”, pszczółkę w „Wyskakujących śmieciach” albo w „Pszczelim roju”) — zmienić miejsce, zasada ta sama.
 
 ---
 
@@ -121,7 +122,7 @@ Wyniki zapisać w tabeli w `notatki/PRZEGLAD_SEZONOWY_1.3.1.md` (miesiąc, co sp
 ## Kolejność
 1 → 5 → 6 → 2 → 4 → 3.1–3.2 → 7 → 8 → 3.3 → 9. Najpierw poprawki widoczne w każdej grze (pociski, wybór roślin, dotyk), potem tryby, na końcu przegląd sezonowy, bo może dorzucić nowe poprawki.
 
-## Pytania do autorki
-1. Ślimaki: czy rośliny strzelające mają się odwracać i strzelać do ślimaka za sobą (założenie planu)? Inne możliwości: ślimaki słabsze (mniej życia), albo tylko część roślin bije do tyłu.
-2. Pszczółka: czy chodzi o pszczółkę w ogrodzie po jej tapnięciu (założenie planu), czy o inne miejsce?
-3. Grządkowe klocki: czy podświetlenie rzędu przed puszczeniem klocka dobrze odczytałem („to się wyświetla” — zapis na kartce trudno czytelny)?
+## Odpowiedzi autorki (2026-12-20)
+1. Ślimaki: roślina strzela w obie strony naraz, bez odwracania się, w każdą o połowę słabiej (Etap 2.1).
+2. Pszczółka: ta z ogrodu (Etap 8).
+3. Grządkowe klocki: przed puszczeniem klocka podświetla się rząd, który zniknie (Etap 7).
