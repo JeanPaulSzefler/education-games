@@ -4,7 +4,7 @@ extends RefCounted
 # role: "shooter"   strzela w szkodnika w tym samym rzedzie (pole "pierce": true = pocisk przebija caly rzad)
 #       "volley"    krotki zasieg: gdy szkodnik jest najwyzej "range_cells" pol przed nia,
 #                   wystrzeliwuje naraz "volley_count" pociskow (od gory do dolu pola)
-#       "aimed"     strzela w szkodnika w DOWOLNYM rzedzie (najblizszego domu),
+#       "aimed"     strzela w szkodnika w DOWOLNYM rzedzie (najblizszego domu), a gdy ich nie ma - w kupke smieci,
 #                   pocisk leci za celem
 #       "generator" co jakis czas tworzy "water_drops" kropelek wody do zebrania (domyslnie 1)
 #       "wall"      tylko blokuje, nie atakuje

@@ -15,6 +15,7 @@ Poprawki z notatek autorki z 2026-12-20 (plan: `notatki/PLAN_WYKONAWCZY_2026-12-
 - **Pasek roślin:** koszt stoi obok kropli, większą cyfrą (koszt 100 wchodził na kroplę).
 - **Mini-gry:** Od nasionka do drzewa, Lot pszczółki, Żabka na liściach i Wieża z doniczek reagują na dotyk w całym ekranie.
 - **Grządkowe klocki:** klocek, który nigdzie się nie zmieści, jest czerwony; rząd lub kolumna, które znikną, świecą, zanim gracz puści klocek; na grządce widać linie pól.
+- **Róża:** gdy na planszy nie ma śmieci, strzela w kupkę śmieci najbliższą domu.
 - **Ogród:** wybrana pszczółka świeci na złoto i pulsuje; czekająca świeci słabiej.
 
 ## Wersja 1.3.0

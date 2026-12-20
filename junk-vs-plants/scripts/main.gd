@@ -1776,6 +1776,9 @@ func _update_plants(delta: float) -> void:
 					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
 						var aim_target := _find_enemy_closest_to_house()
+						# Brak szkodnikow na planszy: celuje w kupke smieci najblizsza domu.
+						if aim_target.is_empty():
+							aim_target = _find_pile_closest_to_house()
 						if not aim_target.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var origin: Vector2 = plant["base_pos"] + Vector2(CELL - 16, (CELL - 16) * 0.3)
@@ -2301,6 +2304,26 @@ func _update_projectiles(delta: float) -> void:
 
 # --- Roza: pocisk leci za celem; jesli cel zginal wczesniej, leci dalej
 # prosto i trafia pierwszego napotkanego szkodnika. ---
+# Kupka smieci najblizsza domu (najmniejsza kolumna) - cel Rozy, gdy nie ma szkodnikow.
+func _find_pile_closest_to_house() -> Dictionary:
+	var best := {}
+	for pile in junk_piles.values():
+		if best.is_empty() or pile["col"] < best["col"]:
+			best = pile
+	return best
+
+func _is_pile(target: Dictionary) -> bool:
+	return target.has("col") and junk_piles.values().has(target)
+
+# Cel pocisku Rozy: szkodnik albo kupka smieci (srodek jej grafiki).
+func _homing_target_alive(target: Dictionary) -> bool:
+	return enemies.has(target) or _is_pile(target)
+
+func _homing_target_center(target: Dictionary) -> Vector2:
+	if _is_pile(target):
+		return target["node"].position + target["node"].size / 2.0
+	return _enemy_center(target)
+
 func _spawn_homing_projectile(origin: Vector2, target: Dictionary, dmg: float, src := -1) -> void:
 	var color := _projectile_color(src)
 	if color == Color(1, 1, 1):
@@ -2308,7 +2331,7 @@ func _spawn_homing_projectile(origin: Vector2, target: Dictionary, dmg: float, s
 	var node := _make_projectile_node(color, 20, _projectile_shape(src))
 	node.position = origin
 	add_child(node)
-	var dir := (_enemy_center(target) - origin).normalized() if enemies.has(target) else Vector2.RIGHT
+	var dir := (_homing_target_center(target) - origin).normalized() if _homing_target_alive(target) else Vector2.RIGHT
 	homing_projectiles.append({"id": _new_entity_id(), "node": node, "pos": origin, "dir": dir, "target": target, "dmg": dmg, "src": src})
 
 func _enemy_center(e: Dictionary) -> Vector2:
@@ -2317,12 +2340,17 @@ func _enemy_center(e: Dictionary) -> Vector2:
 func _update_homing_projectiles(delta: float) -> void:
 	var to_remove := []
 	for proj in homing_projectiles:
-		if enemies.has(proj["target"]):
-			proj["dir"] = (_enemy_center(proj["target"]) - proj["pos"] - Vector2(8, 8)).normalized()
+		var aimed_pile: bool = _is_pile(proj["target"])
+		if aimed_pile or enemies.has(proj["target"]):
+			proj["dir"] = (_homing_target_center(proj["target"]) - proj["pos"] - Vector2(8, 8)).normalized()
 		proj["pos"] += proj["dir"] * HOMING_SPEED * delta
 		proj["node"].position = proj["pos"]
 		proj["node"].rotation = proj["dir"].angle()
 		var center: Vector2 = proj["pos"] + Vector2(8, 8)
+		if aimed_pile and center.distance_to(_homing_target_center(proj["target"])) < HOMING_HIT_RADIUS:
+			_damage_pile(proj["target"], proj["dmg"])
+			to_remove.append(proj)
+			continue
 		for e in enemies:
 			if _is_untouchable(e):
 				continue
