@@ -132,7 +132,7 @@ Gry edukacyjne mają własny przycisk na ścieżce i własną rotację. Nowe gry
 |---|---|---|---|
 | 1 | Quiz ekologiczny | Raz dziennie 5 pytań z 39 śmieci: do którego pojemnika? Po odpowiedzi gra pokazuje właściwy pojemnik | 20 roślimonet za dobrą odpowiedź, sadzonka za 5/5 |
 | 2 | Sortownia | Taśma ze śmieciami, przeciąganie do 5 pojemników, coraz szybciej. 3 błędy albo 90 s kończą rundę | 1/2/3 sadzonki za 15/30/50 pkt (każdy próg raz) |
-| 3 | Sortowanie śmieci | Walka: wrogowie mają kolor pojemnika (butelka i puszka żółte, karton niebieski, gąbka czarna), roślina ma losowy kolor na etap. Ten sam kolor: obrażenia x2, inny: x0,5 | jak etapy dodatków |
+| 3 | Sortowanie śmieci | Walka: wrogowie mają kolor pojemnika (butelka i puszka żółte, karton niebieski, gąbka czarna), każda roślina poza dającymi wodę ma losowy kolor na etap, widoczny jako tło jej kafelka w pasku. Ten sam kolor: obrażenia x2, inny: x0,5 | jak etapy dodatków |
 | 4 | Jak długo się rozkłada? | Raz dziennie 5 rund: ułóż 4-5 śmieci od najszybciej do najwolniej rozkładającego się. Potem pokazują się czasy (ok., ponad) | 15 roślimonet za każdą rundę w pełni dobrze |
 | 5 | Ogrodowe liczenie | 60 s zadań z kroplami i cenami roślin (dodawanie i odejmowanie do 100), coraz trudniejsze. Pomyłka zabiera 3 s | progi 10/20/30 dobrych odpowiedzi = 1/2/3 sadzonki |
 | 6 | Kiedy to rośnie? | Raz dziennie 8 kart: przeciągnij owoc, warzywo albo kwiat do pory roku zbioru lub kwitnienia | 10 roślimonet za dobrą odpowiedź |

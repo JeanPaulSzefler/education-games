@@ -790,7 +790,12 @@ func _build_tile(y: float, icon_texture: String) -> Dictionary:
 # w prawo, zeby od razu bylo widac, co zostanie posadzone/uzyte.
 func _set_tile_selected(tile: Dictionary, selected: bool, border_color: Color) -> void:
 	var sb: StyleBoxFlat = tile["border_sb"]
-	sb.bg_color = TILE_SELECTED_BG_COLOR if selected else TILE_BG_COLOR
+	# Kafelek z wlasnym tlem (Sortowanie smieci: kolor pojemnika) zostaje w tym kolorze,
+	# a wybrany jest tylko jasniejszy.
+	if tile.has("bg_color"):
+		sb.bg_color = tile["bg_color"].lightened(0.25) if selected else tile["bg_color"]
+	else:
+		sb.bg_color = TILE_SELECTED_BG_COLOR if selected else TILE_BG_COLOR
 	sb.set_border_width_all(TILE_SELECTED_BORDER_WIDTH if selected else TILE_BORDER_WIDTH)
 	sb.border_color = TILE_SELECTED_BORDER_COLOR if selected else border_color
 	tile["button"].position.x = SIDEBAR_X + (TILE_SELECTED_SHIFT if selected else 0.0)

@@ -1240,6 +1240,8 @@ func _show_swarm_choice() -> void:
 # Pojemnik dostaja tylko rosliny strzelajace (GameState.SHOOTING_ROLES); Kaktus,
 # Megakaktus i inne niestrzelajace nie maja koloru i bija zwykla sila. Na planszy
 # kolor pokazuje polprzezroczyste pole ziemi pod roslina i barwny cien pod smieciem.
+# Sortowanie smieci (notatki 2026-12-20): kolor pojemnika dostaje kazda roslina z talii
+# oprocz dajacych wode (rola "generator"), a pokazuje go cale tlo jej kafelka w pasku.
 func _setup_sorting() -> void:
 	var colors := [AddonData.BIN_YELLOW, AddonData.BIN_BLUE, AddonData.BIN_BLACK]
 	colors.shuffle()
@@ -1247,26 +1249,17 @@ func _setup_sorting() -> void:
 	deck.shuffle()
 	var k := 0
 	for idx in deck:
-		if GameState.SHOOTING_ROLES.has(PlantData.TYPES[idx]["role"]):
+		if PlantData.TYPES[idx]["role"] != "generator":
 			plant_bins[idx] = colors[k % colors.size()]
 			k += 1
 	for tile in m.plant_tiles:
 		if not plant_bins.has(tile["plant_idx"]):
 			continue
-		var badge := _bin_badge(plant_bins[tile["plant_idx"]], 22)
-		badge.position = Vector2(m.TILE_ICON_SIZE - 10, 4)
-		tile["button"].add_child(badge)
+		var color: Color = AddonData.BIN_COLORS.get(plant_bins[tile["plant_idx"]], Color(0.5, 0.5, 0.5))
+		# Lekko przyciemniony/rozjasniony, zeby ikona rosliny byla czytelna takze na czarnym.
+		tile["bg_color"] = color.lightened(0.18) if color.get_luminance() < 0.3 else color.darkened(0.12)
+		tile["border_sb"].bg_color = tile["bg_color"]
 	_say(Lang.t("am_sorting_hint"))
-
-func _bin_badge(bin: String, size: float) -> Control:
-	var badge := Panel.new()
-	badge.size = Vector2(size, size)
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UiIcons.round_style(AddonData.BIN_COLORS.get(bin, Color(0.5, 0.5, 0.5)), int(size / 2.0))
-	sb.set_border_width_all(2)
-	sb.border_color = Color(1, 1, 1)
-	badge.add_theme_stylebox_override("panel", sb)
-	return badge
 
 # Pole ziemi pod roslina w kolorze pojemnika (dziecko rosliny rysowane za nia).
 func _add_soil_patch(node: Control, bin: String) -> void:
