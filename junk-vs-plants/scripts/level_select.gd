@@ -553,9 +553,10 @@ func _build_corner_buttons() -> void:
 		GameState.rotation_view = AddonData.KIND_EDU
 		_open_feature("education", "res://scenes/Rotation.tscn"))
 
-	# Wyzwanie sezonowe (od poziomu 10): ikona biezacego miesiaca i dni do jego konca.
+	# Wyzwanie sezonowe (od poziomu 10): ikona biezacego miesiaca i dni do jego konca,
+	# w rzedzie ikon tuz na lewo od Ogrodu (notatki 2026-12-20).
 	GameState.refresh_seasonal()
-	var seasonal_btn := _feature_button("seasonal", Vector2(x + 560, bottom_y - 112), Lang.t("seasonal_challenge"), UiIcons.seasonal_icon("month_%d" % GameState.seasonal_current_month(), CORNER_BTN_SIZE - 16))
+	var seasonal_btn := _feature_button("seasonal", Vector2(x - 140, bottom_y), Lang.t("seasonal_challenge"), UiIcons.seasonal_icon("month_%d" % GameState.seasonal_current_month(), CORNER_BTN_SIZE - 16))
 	seasonal_btn.pressed.connect(func(): _open_feature("seasonal", "res://scenes/Seasonal.tscn"))
 	if not seasonal_btn.disabled:
 		_add_count_badge(seasonal_btn, SeasonalData.days_left())

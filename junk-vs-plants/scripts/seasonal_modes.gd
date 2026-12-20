@@ -8,6 +8,9 @@ extends AddonModes
 # "no_wave_overlap" czyta main.gd. Kolumna 10. (SAFE_COL) jest bezpieczna: zadne pole
 # zasad (snieg, kaluze, gwiazdy) nie dotyczy kolumn >= SAFE_COL.
 
+# Wrozby (Andrzejki): pasek pod plansza, pod komunikatem planszy (message_label).
+const FORTUNE_POS := Vector2(396, 592)
+const FORTUNE_SIZE := Vector2(790, 46)
 const SNOW_FIRST := 12.0
 const SNOW_SHIELD_TIME := 30.0
 const PUDDLE_FIRST := 8.0
@@ -114,12 +117,26 @@ func setup() -> void:
 			_reveal_existing()
 			light.queue_free())
 	if rules.has("fortune"):
+		# Wrozba pod plansza (notatki 2026-12-20): u gory zaslanial ja pasek fal.
+		# Ciemny pasek z napisem w wolnym miejscu pod komunikatami planszy.
+		var box := Panel.new()
+		box.position = FORTUNE_POS
+		box.size = FORTUNE_SIZE
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := UiIcons.round_style(Color(0.18, 0.1, 0.3, 0.85), 12)
+		sb.set_border_width_all(2)
+		sb.border_color = Color(0.75, 0.6, 1.0)
+		box.add_theme_stylebox_override("panel", sb)
+		m.add_child(box)
 		fortune_label = Label.new()
-		fortune_label.position = STATUS_POS + Vector2(0, 50)
-		fortune_label.add_theme_font_size_override("font_size", 20)
-		fortune_label.add_theme_color_override("font_color", Color(0.9, 0.8, 1.0))
+		fortune_label.size = FORTUNE_SIZE
+		fortune_label.pivot_offset = FORTUNE_SIZE / 2.0
+		fortune_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		fortune_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		fortune_label.add_theme_font_size_override("font_size", 23)
+		fortune_label.add_theme_color_override("font_color", Color(1.0, 0.92, 1.0))
 		fortune_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		m.add_child(fortune_label)
+		box.add_child(fortune_label)
 		# 1. fala zawsze z dobra wrozba (krople albo nawoz); zle moga trafic od 2. fali.
 		fortune_next = _roll_fortune(true)
 		m.between_waves_timer = 6.0
@@ -552,6 +569,9 @@ func _roll_fortune(good: bool) -> String:
 func _show_fortune() -> void:
 	if fortune_label != null:
 		fortune_label.text = Lang.f("sm_fortune_next", [Lang.t("sm_fortune_" + fortune_next)])
+		# Krotkie powiekszenie, zeby gracz zauwazyl nowa wrozbe.
+		fortune_label.scale = Vector2(1.15, 1.15)
+		fortune_label.create_tween().tween_property(fortune_label, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK)
 
 func _apply_fortune(kind: String, queue: Array) -> void:
 	fortune_fast = false
