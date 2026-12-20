@@ -1388,8 +1388,9 @@ func _place_mirror(plant: Dictionary) -> void:
 
 # --- Atak z dwoch stron: slimaki wpelzaja z lewej (od domu) i jedza rosliny od tylu.
 # Sa zwyklymi wpisami m.enemies z kluczem "snail" - ruch i gryzienie robi _move_snail
-# (move_enemy zwraca true), wiec dzialaja na nie pociski rosliny stojacej NA LEWO od
-# slimaka, Brokul, Roza, jednorazowe i wybuchy. Aronia strzela tez do tylu. ---
+# (move_enemy zwraca true). Rosliny strzelajace, ktore maja slimaka za soba, strzelaja
+# w obie strony naraz, w kazda z polowa sily (main.gd, _snail_behind_plant); dzialaja
+# tez Brokul, Roza, jednorazowe i wybuchy, a podmuch odpycha slimaka w lewo. ---
 func spawn_snail(row: int) -> void:
 	var size: float = m.CELL - 16
 	var node: Control = UiIcons.snail(size, true)
@@ -1479,26 +1480,11 @@ func _snail_behind(row: int, from_x: float, range_cells: int) -> Dictionary:
 				best = e
 	return best
 
-func has_snail_behind(row: int, from_x: float, range_cells: int) -> bool:
-	return rules.has("two_sides") and not _snail_behind(row, from_x, range_cells).is_empty()
-
-# Salwa Aronii do tylu: caly ladunek (obrazenia x liczba pociskow) trafia najblizszego slimaka.
-func volley_back(row: int, from_x: float, range_cells: int, total_dmg: float, src: int) -> void:
+# Slimak za roslina (main.gd: roslina strzela wtedy w obie strony po polowie sily).
+func snail_behind(row: int, from_x: float, range_cells: int) -> Dictionary:
 	if not rules.has("two_sides"):
-		return
-	var target := _snail_behind(row, from_x, range_cells)
-	if target.is_empty():
-		return
-	target["hp"] -= total_dmg * m._damage_mult(src, target)
-	m._flash_health_bar(target)
-	var color: Color = m._projectile_color(src)
-	for i in range(3):
-		var pellet: Control = m._make_projectile_node(color, 14, m._projectile_shape(src))
-		pellet.position = Vector2(from_x, m.GRID_TOP + row * m.CELL + 14 + i * 18)
-		m.add_child(pellet)
-		var tw := pellet.create_tween()
-		tw.tween_property(pellet, "position:x", float(target["x"]), 0.25)
-		tw.tween_callback(pellet.queue_free)
+		return {}
+	return _snail_behind(row, from_x, range_cells)
 
 # --- Start fali: Atak z dwoch stron dopisuje slimaki do kolejki, Sztafeta odlicza poziomy ---
 func on_wave_launch(idx: int, queue: Array) -> void:

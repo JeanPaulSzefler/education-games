@@ -741,7 +741,8 @@ static func padlock(size: float) -> Control:
 static func snail(size: float, facing_right := false) -> Control:
 	var file := file_icon("snail", size)
 	if file != null:
-		file.flip_h = facing_right
+		# ui/snail.png patrzy w prawo, wiec odbijamy go tylko dla slimaka patrzacego w lewo.
+		file.flip_h = not facing_right
 		return file
 	var c := _box(size)
 	var sx := -1.0 if facing_right else 1.0

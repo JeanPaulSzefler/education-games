@@ -1714,18 +1714,25 @@ func _update_plants(delta: float) -> void:
 				if plant["disable_timer"] <= 0.0:
 					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
-						var target := _find_enemy_in_row(plant["row"])
-						if not target.is_empty() or _pile_in_row_between(plant["row"], plant["base_pos"].x, INF) != null:
+						var target := _find_enemy_in_row(plant["row"], plant["base_pos"].x)
+						var snail_back := _snail_behind_plant(plant)
+						if not target.is_empty() or _pile_in_row_between(plant["row"], plant["base_pos"].x, INF) != null or not snail_back.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var row: int = plant["row"]
 							var muzzle_x: float = plant["base_pos"].x + CELL
 							var dmg: float = pt["dmg"] * boost * power
 							var pierce: bool = pt.get("pierce", false)
 							var src: int = plant["type_idx"]
+							# Slimak za roslina: dwa pociski (w prawo i w lewo), kazdy z polowa sily.
+							var back: bool = not snail_back.is_empty()
+							var shot_dmg: float = dmg * (SNAIL_SPLIT if back else 1.0)
+							var back_x: float = plant["base_pos"].x - 18.0
 							# Olbrzym strzela w obu swoich rzedach naraz.
 							var giant_row: int = row + 1 if plant.get("giant", false) else -1
 							_animate_shooter_shot(plant, func():
-								_spawn_projectile(row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power)
+								_spawn_projectile(row, muzzle_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power)
+								if back:
+									_spawn_projectile(row, back_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power, -1.0)
 								if giant_row >= 0:
 									_spawn_projectile(giant_row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power))
 			"volley":
@@ -1736,18 +1743,22 @@ func _update_plants(delta: float) -> void:
 					if plant["atk_timer"] <= 0.0:
 						var from_x: float = plant["base_pos"].x
 						var max_x: float = from_x + CELL * (pt["range_cells"] + 1)
-						var snail_behind: bool = modes != null and modes.has_snail_behind(plant["row"], from_x, pt["range_cells"])
-						if not _find_enemy_in_row_between(plant["row"], from_x, max_x).is_empty() or _pile_in_row_between(plant["row"], from_x, max_x) != null or snail_behind:
+						var vsnail := _snail_behind_plant(plant, pt["range_cells"])
+						if not _find_enemy_in_row_between(plant["row"], from_x, max_x).is_empty() or _pile_in_row_between(plant["row"], from_x, max_x) != null or not vsnail.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var vrow: int = plant["row"]
 							var vdmg: float = pt["dmg"] * boost * power
 							var count: int = pt["volley_count"]
 							var vsrc: int = plant["type_idx"]
 							var vgiant_row: int = vrow + 1 if plant.get("giant", false) else -1
+							# Slimak za Aronia: salwa w obie strony, w kazda z polowa sily.
+							var vback: bool = not vsnail.is_empty()
+							var vshot: float = vdmg * (SNAIL_SPLIT if vback else 1.0)
+							var min_x: float = from_x - CELL * pt["range_cells"]
 							_animate_shooter_shot(plant, func():
-								_spawn_volley(vrow, from_x + CELL, vdmg, count, max_x, vsrc)
-								if modes != null:
-									modes.volley_back(vrow, from_x, pt["range_cells"], vdmg * count, vsrc)
+								_spawn_volley(vrow, from_x + CELL, vshot, count, max_x, vsrc)
+								if vback:
+									_spawn_volley(vrow, from_x - 18.0, vshot, count, max_x, vsrc, -1.0, min_x)
 								if vgiant_row >= 0:
 									_spawn_volley(vgiant_row, from_x + CELL, vdmg, count, max_x, vsrc))
 			"aimed":
@@ -1807,29 +1818,46 @@ func _update_plants(delta: float) -> void:
 				# Gwiazda Betlejemska: naraz w swoim rzedzie i w rzedach nad i pod nia.
 				if plant["disable_timer"] <= 0.0:
 					plant["atk_timer"] -= delta * boost * tempo
-					if plant["atk_timer"] <= 0.0 and _tri_shot_has_target(plant):
+					var tsnail := _snail_behind_plant(plant)
+					if plant["atk_timer"] <= 0.0 and (_tri_shot_has_target(plant) or not tsnail.is_empty()):
 						plant["atk_timer"] = pt["interval"]
 						var trow: int = plant["row"]
 						var tdmg: float = pt["dmg"] * boost * power
 						var tsrc: int = plant["type_idx"]
 						var tx: float = plant["base_pos"].x + CELL
+						# Slimak za nia: pocisk w jej rzedzie dzieli sie na dwa (w prawo i w lewo).
+						var tback: bool = not tsnail.is_empty()
+						var tbx: float = plant["base_pos"].x - 18.0
 						_animate_shooter_shot(plant, func():
 							for r in range(max(0, trow - 1), min(ROWS - 1, trow + 1) + 1):
-								_spawn_projectile(r, tx, tdmg, false, 0.4, INF, Color(1, 1, 1), tsrc, power))
+								var split: bool = tback and r == trow
+								_spawn_projectile(r, tx, tdmg * (SNAIL_SPLIT if split else 1.0), false, 0.4, INF, Color(1, 1, 1), tsrc, power)
+								if split:
+									_spawn_projectile(r, tbx, tdmg * SNAIL_SPLIT, false, 0.4, INF, Color(1, 1, 1), tsrc, power, -1.0))
 			"lob":
 				# Kasztanowiec: lukiem w pierwszego smiecia w rzedzie.
 				if plant["disable_timer"] <= 0.0:
 					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
-						var lob_target := _find_enemy_in_row(plant["row"])
-						if not lob_target.is_empty():
+						var lob_target := _find_enemy_in_row(plant["row"], plant["base_pos"].x)
+						var lsnail := _snail_behind_plant(plant)
+						if not lob_target.is_empty() or not lsnail.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var ldmg: float = pt["dmg"] * boost * power
 							var lsrc: int = plant["type_idx"]
 							var lrow: int = plant["row"]
 							var lfrom: Vector2 = plant["base_pos"] + Vector2(CELL - 16, 8)
-							var land_x: float = max(lob_target["x"] - LOB_LEAD, plant["base_pos"].x + CELL * 0.6)
-							_animate_shooter_shot(plant, func(): _spawn_lob(lfrom, lrow, land_x, ldmg, lsrc))
+							# Slimak za nim: kasztan w kazda strone, kazdy z polowa sily.
+							var lsplit: float = SNAIL_SPLIT if not lsnail.is_empty() and not lob_target.is_empty() else 1.0
+							var land_x: float = max(lob_target["x"] - LOB_LEAD, plant["base_pos"].x + CELL * 0.6) if not lob_target.is_empty() else 0.0
+							var back_land: float = lsnail["x"] - CELL * 0.4 if not lsnail.is_empty() else 0.0
+							var has_front: bool = not lob_target.is_empty()
+							var has_back: bool = not lsnail.is_empty()
+							_animate_shooter_shot(plant, func():
+								if has_front:
+									_spawn_lob(lfrom, lrow, land_x, ldmg * lsplit, lsrc)
+								if has_back:
+									_spawn_lob(lfrom, lrow, back_land, ldmg * lsplit, lsrc))
 			"thorns":
 				# Jezyna: smieci stojace na jej polu traca zycie (nie blokuje ich, nie da sie jej zjesc).
 				if plant["disable_timer"] <= 0.0:
@@ -2075,11 +2103,25 @@ func _animate_shooter_shot(plant: Dictionary, fire: Callable) -> void:
 func _is_untouchable(e: Dictionary) -> bool:
 	return e["x"] >= SAFE_X or e.has("away")
 
-func _find_enemy_in_row(row: int) -> Dictionary:
+# from_x: slimaki (Atak z dwoch stron) na lewo od from_x sa ZA roslina - pocisk lecacy
+# w prawo ich nie trafi, wiec sie nie licza (strzela do nich _snail_behind_plant).
+func _find_enemy_in_row(row: int, from_x := -INF) -> Dictionary:
 	for e in enemies:
 		if e["row"] == row and not _is_untouchable(e):
+			if e.get("snail", false) and e["x"] < from_x:
+				continue
 			return e
 	return {}
+
+# Atak z dwoch stron: slimak w rzedzie rosliny, za nia (na lewo), w zasiegu range_cells
+# pol. Roslina strzelajaca strzela wtedy w obie strony naraz, w kazda z polowa sily
+# (SNAIL_SPLIT), wiec razem zadaje tyle samo co zwykle (notatki 2026-12-20).
+const SNAIL_BACK_RANGE := 3
+const SNAIL_SPLIT := 0.5
+func _snail_behind_plant(plant: Dictionary, range_cells := SNAIL_BACK_RANGE) -> Dictionary:
+	if modes == null:
+		return {}
+	return modes.snail_behind(plant["row"], plant["base_pos"].x, range_cells)
 
 func _find_enemy_in_row_between(row: int, from_x: float, to_x: float) -> Dictionary:
 	for e in enemies:
@@ -2198,10 +2240,10 @@ func _make_round_projectile(color: Color, px: int) -> Control:
 	return node
 
 # Aronia: kilka pociskow naraz, rozlozonych od gory do dolu pola.
-func _spawn_volley(row: int, x: float, dmg: float, count: int, max_x: float, src := -1) -> void:
+func _spawn_volley(row: int, x: float, dmg: float, count: int, max_x: float, src := -1, direction := 1.0, min_x := -INF) -> void:
 	for i in range(count):
 		var y_frac: float = 0.05 + 0.9 * i / float(max(1, count - 1))
-		_spawn_projectile(row, x, dmg, false, y_frac, max_x, Color(1, 1, 1), src)
+		_spawn_projectile(row, x, dmg, false, y_frac, max_x, Color(1, 1, 1), src, 1.0, direction, min_x)
 
 # Mnoznik obrazen od rosliny src dla wroga e (Sortowanie smieci).
 func _damage_mult(src: int, e: Dictionary) -> float:
@@ -2303,7 +2345,11 @@ func _update_enemies(delta: float) -> void:
 		if e.get("push_left", 0.0) > 0.0:
 			var step: float = min(e["push_left"], GUST_SPEED * delta)
 			e["push_left"] -= step
-			e["x"] = min(e["x"] + step, float(GRID_LEFT + COLS * CELL))
+			# Slimak (idzie od domu w prawo) jest odpychany w lewo, z powrotem do startu.
+			if e.get("snail", false):
+				e["x"] = max(e["x"] - step, float(GRID_LEFT) - CELL * 0.5)
+			else:
+				e["x"] = min(e["x"] + step, float(GRID_LEFT + COLS * CELL))
 			e["node"].position.x = e["x"]
 			continue
 
