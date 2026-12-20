@@ -96,6 +96,32 @@ func _take(shot: String) -> void:
 		await _save(shot)
 		main.queue_free()
 		await get_tree().process_frame
+	elif shot == "bed_blocks":
+		var game: Node = load("res://scenes/minigames/BedBlocks.tscn").instantiate()
+		add_child(game)
+		await get_tree().process_frame
+		for i in range(game.N * game.N):
+			game.board[i] = -1
+		# Wiersz 3 pelny poza dwoma polami, kolumna 6 prawie pelna.
+		for x in range(game.N):
+			if x != 2 and x != 3:
+				game.board[3 * game.N + x] = 1
+		for y in range(game.N):
+			if y != 3:
+				game.board[y * game.N + 6] = 3
+		# Grzadka 1: poziomy klocek 2x1; grzadka 2: 3x3, ktora sie nie zmiesci.
+		game.pieces[0] = {"cells": [Vector2i(0, 0), Vector2i(1, 0)], "size": Vector2i(2, 1), "color": 0, "placed": false}
+		game.pieces[1] = {"cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1), Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2)], "size": Vector2i(3, 3), "color": 4, "placed": false}
+		for y in range(game.N):
+			for x in range(game.N):
+				if (x + y) % 3 == 0 and game.board[y * game.N + x] == -1 and y != 3:
+					game.board[y * game.N + x] = 2
+		game.drag_index = 0
+		game.drag_pos = game.BOARD_POS + Vector2(3 * game.CELL, 3.5 * game.CELL + game.DRAG_LIFT)
+		await _wait(0.5)
+		await _save(shot)
+		game.queue_free()
+		await get_tree().process_frame
 	elif shot.begins_with("scene:"):
 		var node: Node = load(shot.substr(6)).instantiate()
 		add_child(node)
