@@ -1493,7 +1493,7 @@ func volley_back(row: int, from_x: float, range_cells: int, total_dmg: float, sr
 	m._flash_health_bar(target)
 	var color: Color = m._projectile_color(src)
 	for i in range(3):
-		var pellet: Control = m._make_projectile_node(color, 14)
+		var pellet: Control = m._make_projectile_node(color, 14, m._projectile_shape(src))
 		pellet.position = Vector2(from_x, m.GRID_TOP + row * m.CELL + 14 + i * 18)
 		m.add_child(pellet)
 		var tw := pellet.create_tween()

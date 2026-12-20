@@ -53,6 +53,9 @@ const ENEMY_TYPES := [
 ]
 
 const THORN_TEXTURE := "res://assets/sprites/ui/thorn.png"
+# Pocisk Pokrzywy rozdzielony na ziarno do przekolorowania i kontur z kreskami ruchu.
+const THORN_BODY_TEXTURE := "res://assets/sprites/ui/thorn_body.png"
+const THORN_LINES_TEXTURE := "res://assets/sprites/ui/thorn_lines.png"
 const WATER_DROP_TEXTURE := "res://assets/sprites/ui/water_drop.png"
 const FERTILIZER_TEXTURE := "res://assets/sprites/ui/fertilizer.png"
 const BOOST_RING_TEXTURE := "res://assets/sprites/ui/boost_ring.png"
@@ -1916,7 +1919,7 @@ func _tri_shot_has_target(plant: Dictionary) -> bool:
 
 # Kasztan lecacy lukiem: laduje w polu celu i rani szkodniki w tym polu i w polu za nim.
 func _spawn_lob(from: Vector2, row: int, land_x: float, dmg: float, src: int) -> void:
-	var node := _make_projectile_node(_projectile_color(src), 24)
+	var node := _make_projectile_node(_projectile_color(src), 24, _projectile_shape(src))
 	node.position = from
 	add_child(node)
 	var to := Vector2(land_x + 8.0, GRID_TOP + row * CELL + CELL * 0.45)
@@ -2125,15 +2128,18 @@ func _find_enemy_closest_to_house() -> Dictionary:
 # src: rodzaj rosliny, ktora strzelila (Sortowanie smieci liczy po nim obrazenia,
 # a z niego bierze sie tez kolor pocisku - "projectile_color" w PlantData).
 # tint != bialy nadpisuje kolor rosliny.
-func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_frac: float = 0.4, max_x: float = INF, tint: Color = Color(1, 1, 1), src := -1, power := 1.0) -> void:
+# direction -1: pocisk leci w lewo (lustrzany) i znika na min_x albo lewej krawedzi planszy.
+func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_frac: float = 0.4, max_x: float = INF, tint: Color = Color(1, 1, 1), src := -1, power := 1.0, direction := 1.0, min_x := -INF) -> void:
 	var color := tint if tint != Color(1, 1, 1) else _projectile_color(src)
-	var node := _make_projectile_node(color, 18)
+	var node := _make_projectile_node(color, 18, _projectile_shape(src))
+	if direction < 0.0:
+		node.rotation = PI
 	node.position = Vector2(x, GRID_TOP + row * CELL + y_frac * (CELL - 16))
 	node.scale = Vector2(0.4, 0.4)
 	add_child(node)
 	var tw := node.create_tween()
 	tw.tween_property(node, "scale", Vector2(1, 1), 0.1)
-	projectiles.append({"id": _new_entity_id(), "node": node, "row": row, "x": x, "dmg": dmg, "pierce": pierce, "hit_enemies": [], "max_x": max_x, "src": src, "power": power})
+	projectiles.append({"id": _new_entity_id(), "node": node, "row": row, "x": x, "dmg": dmg, "pierce": pierce, "hit_enemies": [], "max_x": max_x, "src": src, "power": power, "dir": direction, "min_x": min_x})
 
 # Kolor pocisku rosliny src (bialy = zielony kolec Pokrzywy jak dawniej).
 func _projectile_color(src: int) -> Color:
@@ -2141,9 +2147,20 @@ func _projectile_color(src: int) -> Color:
 		return PLANT_TYPES[src].get("projectile_color", Color(1, 1, 1))
 	return Color(1, 1, 1)
 
-# Pocisk w kolorze rosliny z zielona obwodka i malym zielonym listkiem (1.5).
-# Kolor zapamietany w meta "pcolor" - korzysta z niego widok goscia (snapshot).
-func _make_projectile_node(color: Color, px: int) -> Control:
+# Ksztalt pocisku rosliny src: "round" (Chryzantema) albo "" (pocisk Pokrzywy).
+func _projectile_shape(src: int) -> String:
+	if src >= 0 and src < PLANT_TYPES.size():
+		return PLANT_TYPES[src].get("projectile_shape", "")
+	return ""
+
+# Pocisk (notatki 2026-12-20): ten sam ksztalt co u Pokrzywy, przekolorowany na kolor
+# rosliny - ziarno (thorn_body, szare) dostaje modulate, a czarny kontur i zielone
+# kreski ruchu (thorn_lines) zostaja bez zmian. Bialy = oryginalny pocisk Pokrzywy.
+# shape "round": okragly pocisk z cienka czarna obwodka, bez listka (Chryzantema).
+# Kolor i ksztalt zapamietane w meta "pcolor"/"pshape" - korzysta z nich widok goscia.
+func _make_projectile_node(color: Color, px: int, shape := "") -> Control:
+	if shape == "round":
+		return _make_round_projectile(color, px)
 	if color == Color(1, 1, 1):
 		return _make_sprite(THORN_TEXTURE, px)
 	var node := Control.new()
@@ -2151,26 +2168,33 @@ func _make_projectile_node(color: Color, px: int) -> Control:
 	node.pivot_offset = node.size / 2.0
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	node.set_meta("pcolor", color)
+	var body := _make_sprite(THORN_BODY_TEXTURE, px)
+	body.modulate = color
+	node.add_child(body)
+	node.add_child(_make_sprite(THORN_LINES_TEXTURE, px))
+	return node
+
+func _make_round_projectile(color: Color, px: int) -> Control:
+	var node := Control.new()
+	node.size = Vector2(px, px)
+	node.pivot_offset = node.size / 2.0
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.set_meta("pcolor", color)
+	node.set_meta("pshape", "round")
 	var half := px / 2.0
+	var r := half * 0.62
 	var ring := Polygon2D.new()
-	ring.polygon = _circle_points(14)
-	ring.scale = Vector2(half, half)
+	ring.polygon = _circle_points(18)
+	ring.scale = Vector2(r + maxf(1.0, px / 12.0), r + maxf(1.0, px / 12.0))
 	ring.position = Vector2(half, half)
-	ring.color = Color(0.25, 0.62, 0.2)
+	ring.color = Color(0.05, 0.05, 0.05)
 	node.add_child(ring)
 	var core := Polygon2D.new()
-	core.polygon = _circle_points(14)
-	core.scale = Vector2(half * 0.72, half * 0.72)
+	core.polygon = _circle_points(18)
+	core.scale = Vector2(r, r)
 	core.position = Vector2(half, half)
 	core.color = color
 	node.add_child(core)
-	var leaf := Polygon2D.new()
-	leaf.polygon = PackedVector2Array([Vector2(0, -1), Vector2(0.55, 0), Vector2(0, 1), Vector2(-0.55, 0)])
-	leaf.scale = Vector2(px * 0.3, px * 0.3)
-	leaf.rotation = -0.9
-	leaf.position = Vector2(half * 0.55, half * 0.1)
-	leaf.color = Color(0.3, 0.8, 0.25)
-	node.add_child(leaf)
 	return node
 
 # Aronia: kilka pociskow naraz, rozlozonych od gory do dolu pola.
@@ -2187,7 +2211,8 @@ func _update_projectiles(delta: float) -> void:
 	var to_remove := []
 	for proj in projectiles:
 		var speed := PROJECTILE_SPEED * (modes.projectile_speed(proj["row"]) if modes != null else 1.0)
-		proj["x"] += speed * delta
+		# dir -1: pocisk lecacy w lewo (do slimaka za roslina, Atak z dwoch stron).
+		proj["x"] += speed * proj.get("dir", 1.0) * delta
 		proj["node"].position.x = proj["x"]
 		for e in enemies:
 			# Nietykalny szkodnik (zwirowa sciezka, niesie lup): pocisk przelatuje.
@@ -2209,7 +2234,15 @@ func _update_projectiles(delta: float) -> void:
 					if not proj["pierce"]:
 						to_remove.append(proj)
 					break
-		if (proj["x"] > GRID_LEFT + COLS * CELL or proj["x"] > proj["max_x"]) and not to_remove.has(proj):
+		# Pocisk znika na koncu trawy (poczatek zwirowej sciezki, SAFE_X) - na sciezce
+		# i tak nikogo nie rani; wczesniej w tej samej klatce trafia szkodniki, ktore
+		# juz zeszly ze sciezki. Lecacy w lewo znika na lewej krawedzi planszy.
+		var gone: bool
+		if proj.get("dir", 1.0) > 0.0:
+			gone = proj["x"] > SAFE_X or proj["x"] > proj["max_x"]
+		else:
+			gone = proj["x"] < GRID_LEFT or proj["x"] < proj.get("min_x", -INF)
+		if gone and not to_remove.has(proj):
 			to_remove.append(proj)
 	for proj in to_remove:
 		proj["node"].queue_free()
@@ -2221,7 +2254,7 @@ func _spawn_homing_projectile(origin: Vector2, target: Dictionary, dmg: float, s
 	var color := _projectile_color(src)
 	if color == Color(1, 1, 1):
 		color = AIMED_PROJECTILE_COLOR
-	var node := _make_projectile_node(color, 20)
+	var node := _make_projectile_node(color, 20, _projectile_shape(src))
 	node.position = origin
 	add_child(node)
 	var dir := (_enemy_center(target) - origin).normalized() if enemies.has(target) else Vector2.RIGHT
@@ -2248,7 +2281,7 @@ func _update_homing_projectiles(delta: float) -> void:
 				to_remove.append(proj)
 				break
 		var p: Vector2 = proj["pos"]
-		if not to_remove.has(proj) and (p.x < GRID_LEFT - CELL or p.x > GRID_LEFT + COLS * CELL + CELL or p.y < GRID_TOP - CELL or p.y > GRID_TOP + ROWS * CELL):
+		if not to_remove.has(proj) and (p.x < GRID_LEFT - CELL or p.x > SAFE_X or p.y < GRID_TOP - CELL or p.y > GRID_TOP + ROWS * CELL):
 			to_remove.append(proj)
 	for proj in to_remove:
 		proj["node"].queue_free()
@@ -3607,7 +3640,7 @@ func _build_snapshot() -> Dictionary:
 		plant_rows.append([p["id"], p["type_idx"], p["node"].position, p["hp"], p["max_hp"], p["boosted"]])
 	var shot_rows := []
 	for s in projectiles + homing_projectiles:
-		shot_rows.append([s["id"], s["node"].position, s["node"].rotation, s["node"].get_meta("pcolor", Color(1, 1, 1)), int(s["node"].size.x)])
+		shot_rows.append([s["id"], s["node"].position, s["node"].rotation, s["node"].get_meta("pcolor", Color(1, 1, 1)), int(s["node"].size.x), s["node"].get_meta("pshape", "")])
 	var pile_rows := []
 	for pile in junk_piles.values():
 		pile_rows.append([_cell_key(pile["col"], pile["row"]), pile["node"].position, pile["hp"], pile["max_hp"]])
@@ -3743,7 +3776,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		seen[key] = true
 		var view: Dictionary = net_views.get(key, {})
 		if view.is_empty():
-			view = _add_view(key, _make_projectile_node(row[3], row[4]), row[1])
+			view = _add_view(key, _make_projectile_node(row[3], row[4], row[5] if row.size() > 5 else ""), row[1])
 		view["target"] = row[1]
 		view["node"].rotation = row[2]
 	for row in s["piles"]:
