@@ -17,6 +17,8 @@ Poprawki z notatek autorki z 2026-12-20 (plan: `notatki/PLAN_WYKONAWCZY_2026-12-
 - **Grządkowe klocki:** klocek, który nigdzie się nie zmieści, jest czerwony; rząd lub kolumna, które znikną, świecą, zanim gracz puści klocek; na grządce widać linie pól.
 - **Róża:** pocisk lecący pod kątem z innego rzędu trafia też śmiecia, który dopiero zszedł ze ścieżki (wcześniej znikał nad żwirem). Gdy na planszy nie ma śmieci, strzela w kupkę śmieci najbliższą domu.
 - **Ogród:** wybrana pszczółka świeci na złoto i pulsuje; czekająca świeci słabiej.
+- **Ogrodowa poczta:** gołąb leci przodem (wcześniej leciał tyłem).
+- **Budowanie ścieżki:** Mrozoroślinka strzela raz w najbliższego śmiecia w zasięgu, zamraża go na 5 s (z ulepszeniami dłużej) i znika, zwalniając pole. Wcześniej tylko niewidocznie spowalniała śmieci w pobliżu.
 
 ## Wersja 1.3.0
 

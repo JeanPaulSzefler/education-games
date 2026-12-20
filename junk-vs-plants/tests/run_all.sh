@@ -11,7 +11,7 @@ export GODOT
 
 # Kolejnosc: najpierw szybkie. PathEdgeCheck pilnuje granicy trawy i zwirowej sciezki:
 # smiec tuz przed sciezka dostaje obrazenia, na sciezce - nie (notatki 2026-12-20).
-TESTS=(PathEdgeCheck SnailCheck RosePileCheck BoardSmoke EventsSmoke MixSmoke)
+TESTS=(PathEdgeCheck SnailCheck RosePileCheck PathFreezeCheck BoardSmoke EventsSmoke MixSmoke)
 if [ -z "$QUICK" ]; then
 	TESTS+=(SeasonalSmoke)
 fi
