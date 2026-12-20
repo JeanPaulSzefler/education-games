@@ -71,7 +71,9 @@ func _next_pot() -> void:
 	cur_x = 20.0 if dir > 0.0 else VIEWPORT_WIDTH - 20.0 - cur_w
 	state = "move"
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and not is_game_pointer(event):
+		return
 	if finished or state != "move":
 		return
 	var tap := false
