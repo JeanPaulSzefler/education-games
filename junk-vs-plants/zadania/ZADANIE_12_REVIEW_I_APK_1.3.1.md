@@ -1,6 +1,6 @@
 # Zadanie 12: review wersji 1.3.1 i APK na Google Drive
 
-**Status: NIEZREALIZOWANE**
+**Status: ZREALIZOWANE (2026-12-21)**
 
 Historia: 2026-12-21 wstrzymane dwa razy. Po pierwszym review były 4 istotne uwagi i 3 drobne, po ponownym 1 istotna (zasięg strzału do ślimaka) i 2 drobne. Poprawki są na gałęzi pull requesta (komentarze w PR #6 „Poprawki po review” i „Poprawki po ponownym review”). Zrób kolejne review: sprawdź, czy uwagi z obu review są naprawione, i przejrzyj zmiany od commita `3ddb38b`. Potem wykonaj krok 2 tak jak niżej.
 
