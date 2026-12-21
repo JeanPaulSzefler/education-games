@@ -1,6 +1,6 @@
 # Zadanie 12: review wersji 1.3.1 i APK na Google Drive
 
-**Status: NIEZREALIZOWANE**
+**Status: WSTRZYMANE (2026-12-21): istotne uwagi w review**
 
 ## Cel
 
