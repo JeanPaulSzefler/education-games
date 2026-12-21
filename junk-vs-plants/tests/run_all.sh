@@ -11,7 +11,7 @@ export GODOT
 
 # Kolejnosc: najpierw szybkie. PathEdgeCheck pilnuje granicy trawy i zwirowej sciezki:
 # smiec tuz przed sciezka dostaje obrazenia, na sciezce - nie (notatki 2026-12-20).
-TESTS=(PathEdgeCheck SnailCheck RosePileCheck PathFreezeCheck BoardSmoke EventsSmoke MixSmoke)
+TESTS=(PathEdgeCheck SnailCheck RosePileCheck PathFreezeCheck PoisonSortCheck BoardSmoke EventsSmoke MixSmoke)
 if [ -z "$QUICK" ]; then
 	TESTS+=(SeasonalSmoke)
 fi
@@ -30,7 +30,7 @@ for t in "${TESTS[@]}"; do
 	echo "== $t"
 	OUT="$(timeout 1800 "$GODOT" --headless --path . "res://tests/$t.tscn" 2>&1)"
 	CODE=$?
-	ERRS="$(echo "$OUT" | grep -E "SCRIPT ERROR|Parse Error|Compile Error|^FAIL" | sort -u)"
+	ERRS="$(echo "$OUT" | grep -E "SCRIPT ERROR|Parse Error|Compile Error|FAIL" | sort -u)"
 	echo "$OUT" | grep -E "DONE|^FAIL|^OK|^SNAIL|^ROSE|^miesiac" | head -60
 	if [ $CODE -ne 0 ] || [ -n "$ERRS" ]; then
 		RESULTS+=("FAIL  $t (kod $CODE)")

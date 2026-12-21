@@ -106,6 +106,8 @@ const ONE_SHOT_ROLES := ["freeze", "burn", "bomb", "gust", "scare"]
 const LOB_TIME := 0.75
 const LOB_ARC := 90.0
 const LOB_LEAD := 36.0
+# Kasztan w puste pole przed Kasztanowcem (slimak za nim, przed nim pusto): tyle pol dalej.
+const LOB_EMPTY_CELLS := 3.0
 var lobs: Array = []
 # Losowa talia, w ktorej jedynymi bijacymi sa jednorazowe: tyle s odnawiania.
 const QUICK_ONE_SHOT_RECHARGE := 1.0
@@ -1735,13 +1737,15 @@ func _update_plants(delta: float) -> void:
 							# Slimak za roslina: dwa pociski (w prawo i w lewo), kazdy z polowa sily.
 							var back: bool = not snail_back.is_empty()
 							var shot_dmg: float = dmg * (SNAIL_SPLIT if back else 1.0)
+							# Moc pocisku (trucizna Konwalii) tez dzieli sie na pol, zeby razem bylo jak zwykle.
+							var shot_power: float = power * (SNAIL_SPLIT if back else 1.0)
 							var back_x: float = plant["base_pos"].x - 18.0
 							# Olbrzym strzela w obu swoich rzedach naraz.
 							var giant_row: int = row + 1 if plant.get("giant", false) else -1
 							_animate_shooter_shot(plant, func():
-								_spawn_projectile(row, muzzle_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power)
+								_spawn_projectile(row, muzzle_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, shot_power)
 								if back:
-									_spawn_projectile(row, back_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power, -1.0)
+									_spawn_projectile(row, back_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, shot_power, -1.0)
 								if giant_row >= 0:
 									_spawn_projectile(giant_row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power))
 			"volley":
@@ -1860,10 +1864,12 @@ func _update_plants(delta: float) -> void:
 							var lrow: int = plant["row"]
 							var lfrom: Vector2 = plant["base_pos"] + Vector2(CELL - 16, 8)
 							# Slimak za nim: kasztan w kazda strone, kazdy z polowa sily.
-							var lsplit: float = SNAIL_SPLIT if not lsnail.is_empty() and not lob_target.is_empty() else 1.0
-							var land_x: float = max(lob_target["x"] - LOB_LEAD, plant["base_pos"].x + CELL * 0.6) if not lob_target.is_empty() else 0.0
+							# Strzela w obie strony nawet przy pustym polu przed nim (jak inne rosliny).
+							var lsplit: float = SNAIL_SPLIT if not lsnail.is_empty() else 1.0
+							var land_x: float = max(lob_target["x"] - LOB_LEAD, plant["base_pos"].x + CELL * 0.6) if not lob_target.is_empty() \
+									else min(plant["base_pos"].x + CELL * LOB_EMPTY_CELLS, SAFE_X - CELL * 0.5)
 							var back_land: float = lsnail["x"] - CELL * 0.4 if not lsnail.is_empty() else 0.0
-							var has_front: bool = not lob_target.is_empty()
+							var has_front: bool = true
 							var has_back: bool = not lsnail.is_empty()
 							_animate_shooter_shot(plant, func():
 								if has_front:
@@ -1953,7 +1959,7 @@ func _cast_spell(plant: Dictionary, pt: Dictionary, strength: float) -> void:
 # Gwiazda Betlejemska strzela, gdy cokolwiek (szkodnik, kupka) jest w jej rzedzie albo obok.
 func _tri_shot_has_target(plant: Dictionary) -> bool:
 	for r in range(max(0, plant["row"] - 1), min(ROWS - 1, plant["row"] + 1) + 1):
-		if not _find_enemy_in_row(r).is_empty() or _pile_in_row_between(r, plant["base_pos"].x, INF) != null:
+		if not _find_enemy_in_row(r, plant["base_pos"].x).is_empty() or _pile_in_row_between(r, plant["base_pos"].x, INF) != null:
 			return true
 	return false
 
@@ -2021,7 +2027,7 @@ func _projectile_hit_effects(proj: Dictionary, e: Dictionary) -> void:
 			# Konwalia: trucizna bez kumulacji (nowa dopiero po wygasnieciu starej).
 			if e.get("poison_timer", 0.0) <= 0.0:
 				e["poison_timer"] = pt["poison_time"]
-				e["poison_dps"] = pt["poison_dps"] * proj["power"]
+				e["poison_dps"] = pt["poison_dps"] * proj["power"] * _damage_mult(src, e)
 				if not e.get("telegraphing", false):
 					e["node"].modulate = _enemy_base_modulate(e)
 		"splash":

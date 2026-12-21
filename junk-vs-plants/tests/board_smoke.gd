@@ -125,5 +125,5 @@ func _decks() -> void:
 		for idx in forced:
 			ok = ok or GameState.plant_deals_damage(idx)
 		if not ok or not GameState.plant_deals_damage(single[0] if single[0] != 1 else single[1]):
-			print("DECK FAIL ", forced, single)
+			print("FAIL: talia bez rosliny zadajacej obrazenia ", forced, single)
 	print("DECKS checked")
