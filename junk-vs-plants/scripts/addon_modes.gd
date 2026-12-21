@@ -1464,9 +1464,11 @@ func _snail_contact(e: Dictionary, plant: Dictionary, delta: float, slow: float)
 		m._plant_beaten(plant)
 
 # Najblizszy slimak za plecami rosliny (na lewo od from_x, w zasiegu range_cells pol).
+# from_x i e["x"] to lewe krawedzie: slimak liczy sie, gdy jego lewa krawedz jest
+# najwyzej range_cells pol (range_cells * CELL px) przed lewa krawedzia rosliny.
 func _snail_behind(row: int, from_x: float, range_cells: int) -> Dictionary:
 	var best := {}
-	var min_x: float = from_x - m.CELL * (range_cells + 1)
+	var min_x: float = from_x - m.CELL * range_cells
 	for e in m.enemies:
 		if e.get("snail", false) and e["row"] == row and e["x"] <= from_x and e["x"] >= min_x:
 			if best.is_empty() or e["x"] > best["x"]:

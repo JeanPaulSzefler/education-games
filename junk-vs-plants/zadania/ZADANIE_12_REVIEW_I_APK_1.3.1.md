@@ -1,8 +1,8 @@
 # Zadanie 12: review wersji 1.3.1 i APK na Google Drive
 
-**Status: WSTRZYMANE (2026-12-21): istotne uwagi w review**
+**Status: NIEZREALIZOWANE**
 
-Historia: 2026-12-21 wstrzymane po pierwszym review (4 istotne uwagi, 3 drobne). Poprawki są na gałęzi pull requesta (zobacz komentarz w PR #6 „Poprawki po review”). Zrób ponowne review: sprawdź, czy uwagi z pierwszego review są naprawione, i przejrzyj zmiany od commita `409152f`. Potem wykonaj krok 2 tak jak niżej.
+Historia: 2026-12-21 wstrzymane dwa razy. Po pierwszym review były 4 istotne uwagi i 3 drobne, po ponownym 1 istotna (zasięg strzału do ślimaka) i 2 drobne. Poprawki są na gałęzi pull requesta (komentarze w PR #6 „Poprawki po review” i „Poprawki po ponownym review”). Zrób kolejne review: sprawdź, czy uwagi z obu review są naprawione, i przejrzyj zmiany od commita `3ddb38b`. Potem wykonaj krok 2 tak jak niżej.
 
 ## Cel
 
