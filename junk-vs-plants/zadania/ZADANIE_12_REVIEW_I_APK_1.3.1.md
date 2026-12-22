@@ -1,6 +1,8 @@
 # Zadanie 12: review wersji 1.3.1 i APK na Google Drive
 
-**Status: ZREALIZOWANE (2026-12-21)**
+**Status: WSTRZYMANE (2026-12-22): APK z innym podpisem**
+
+2026-12-22: APK 1.3.1 na Drive (eksport z 2026-12-21, commit `37d4306`) jest podpisany kluczem debug środowiska Codexa, a nie kluczem autora, którym podpisane są wersje 1.0.0–1.3.0. Nie zainstaluje się jako aktualizacja 1.3.0. Ten plik nie jest wydaniem. Zadanie wraca po decyzji autora, skąd wziąć klucz (sekcja „Podpis APK” w `README.md`). Review kodu jest zakończone, bez uwag.
 
 Historia: 2026-12-21 wstrzymane dwa razy. Po pierwszym review były 4 istotne uwagi i 3 drobne, po ponownym 1 istotna (zasięg strzału do ślimaka) i 2 drobne. Poprawki są na gałęzi pull requesta (komentarze w PR #6 „Poprawki po review” i „Poprawki po ponownym review”). Zrób kolejne review: sprawdź, czy uwagi z obu review są naprawione, i przejrzyj zmiany od commita `3ddb38b`. Potem wykonaj krok 2 tak jak niżej.
 
@@ -45,12 +47,14 @@ Zapisz review jako komentarz w pull requeście. Uwagi podziel na **istotne** (b�
 ## Krok 2. APK (tylko gdy nie ma istotnych uwag)
 
 1. Sprawdź, że w `export_presets.cfg` jest `version/name="1.3.1"` i `version/code=5`.
-2. Wyeksportuj APK presetem „Android” (instrukcja: „Jak zbudować APK na Androida” w `README.md`) z ostatniego commita gałęzi pull requesta. Nazwa pliku: `JvP_v1.3.1.apk`.
-3. Wgraj plik na Google Drive autora (masz dostęp do jego Drive'a):
+2. Użyj klucza autora (sekcja „Podpis APK” w `README.md`). Swojego klucza debug nie używaj. Bez klucza autora zatrzymaj się i wpisz `WSTRZYMANE (data): brak klucza autora`.
+3. Wyeksportuj APK presetem „Android” (instrukcja: „Jak zbudować APK na Androida” w `README.md`) z ostatniego commita gałęzi pull requesta. Nazwa pliku: `JvP_v1.3.1.apk`.
+4. Sprawdź podpis: `keytool -printcert -jarfile JvP_v1.3.1.apk`. Odcisk SHA256 musi być taki jak w README. Inny odcisk: nie wgrywaj pliku, zatrzymaj się i wpisz `WSTRZYMANE (data): inny podpis`.
+5. Wgraj plik na Google Drive autora (masz dostęp do jego Drive'a):
    - folder: `Junk vs Plants/wydania`. Jeśli już istnieje folder na APK tej gry, użyj go. Jeśli nie, utwórz go.
    - nie zmieniaj ani nie usuwaj innych plików na Drive.
    - ustaw udostępnianie pliku tak, żeby autor mógł go pobrać na telefon. Nie udostępniaj go publicznie, jeśli autor nie zdecydował inaczej.
-4. **Nie dodawaj pliku `.apk` do repozytorium.** Zamiast tego utwórz `junk-vs-plants/releases/JvP_v1.3.1.md` z treścią:
+6. **Nie dodawaj pliku `.apk` do repozytorium.** Zamiast tego utwórz `junk-vs-plants/releases/JvP_v1.3.1.md` z treścią:
 
    ```
    # Junk vs Plants 1.3.1
@@ -59,11 +63,12 @@ Zapisz review jako komentarz w pull requeście. Uwagi podziel na **istotne** (b�
    - Folder z wydaniami: <link do folderu na Google Drive>
    - Commit: <skrócony hash commita, z którego zbudowano APK>
    - Data: <RRRR-MM-DD>
+   - Podpis SHA-256: <odcisk, zgodny z README>
    ```
 
-5. W `junk-vs-plants/releases/README.md` dopisz wiersz z wersją 1.3.1 i linkiem. Jeśli pliku nie ma, utwórz go z tabelą: Wersja | Link | Commit | Data.
-6. Zmień status tego zadania i wiersz w `zadania/README.md` na `ZREALIZOWANE (data)`.
-7. Zrób commit i push na gałąź pull requesta.
+7. W `junk-vs-plants/releases/README.md` dopisz wiersz z wersją 1.3.1 i linkiem. Jeśli pliku nie ma, utwórz go z tabelą: Wersja | Link | Commit | Data.
+8. Zmień status tego zadania i wiersz w `zadania/README.md` na `ZREALIZOWANE (data)`.
+9. Zrób commit i push na gałąź pull requesta.
 
 ## Zasady
 

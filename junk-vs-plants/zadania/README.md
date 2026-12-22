@@ -11,4 +11,4 @@ Każde zadanie ma numer, własny plik w tym folderze i status: `NIEZREALIZOWANE`
 | 09 | Grafiki, część 8 (tła planszy i gier edukacyjnych, kosiarka) | `ZADANIE_09_GRAFIKI_8.md` | ZREALIZOWANE (2026-11-05) |
 | 10 | Grafiki, część 9 (wersja 1.3.0: mini-gry, plansza, sklep, ogród) | `ZADANIE_10_GRAFIKI_9.md` | ZREALIZOWANE (2026-11-28, część A) |
 | 11 | Grafiki, część 10 (wersja 1.3.0: rośliny sezonowe, nowe wydarzenia, wyzwanie sezonowe, miksowanie) | `ZADANIE_11_GRAFIKI_10.md` | ZREALIZOWANE (2026-11-28) |
-| 12 | Review wersji 1.3.1 i APK na Google Drive | `ZADANIE_12_REVIEW_I_APK_1.3.1.md` | ZREALIZOWANE (2026-12-21) |
+| 12 | Review wersji 1.3.1 i APK na Google Drive | `ZADANIE_12_REVIEW_I_APK_1.3.1.md` | WSTRZYMANE (2026-12-22): APK z innym podpisem, czeka na klucz autora |

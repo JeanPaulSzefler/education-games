@@ -157,6 +157,16 @@ Od wersji 1.3.1 gotowe pliki `.apk` trafiają na Google Drive autora (folder `Ju
 - Pierwsza liczba rośnie tylko przy dużej zmianie, ustalonej z autorem gry.
 - Przed eksportem ten sam numer trzeba wpisać w `export_presets.cfg` (`version/name`), a `version/code` zwiększyć o 1, żeby Android instalował nową wersję jako aktualizację.
 
+### Podpis APK (ważne przy aktualizacji)
+
+Android zainstaluje nową wersję jako aktualizację tylko wtedy, gdy APK jest podpisany **tym samym kluczem** co wersja na telefonie. Inaczej pokaże błąd „Aplikacja nie została zainstalowana”. Wtedy trzeba ją odinstalować, a to kasuje postęp gry zapisany na telefonie.
+
+- `export_presets.cfg` nie wskazuje własnego klucza, więc Godot podpisuje APK kluczem debug z **komputera, na którym się eksportuje** (Editor Settings → Export → Android → Debug Keystore). Każdy komputer i każde środowisko Codexa ma inny taki klucz.
+- Wersje 1.0.0–1.3.0 podpisał klucz debug autora. Odcisk SHA-256 certyfikatu:
+  `C5:D8:56:F7:DA:FC:C1:B2:55:C1:67:DC:DA:30:C3:ED:FA:2A:19:0A:81:67:FD:4A:F4:42:06:CB:6D:E2:E1:5C`
+- Przed wgraniem APK sprawdź odcisk: `keytool -printcert -jarfile JvP_vX.Y.Z.apk` (pole SHA256). Jeśli jest inny, **nie publikuj** pliku.
+- Pliku klucza (`debug.keystore` ani innego) nigdy nie dodawaj do repozytorium, bo repozytorium jest publiczne.
+
 Starsze pliki `.apk` są śledzone przez Git, a `.gdignore` sprawia, że Godot pomija ten folder.
 
 ## Co dalej (kolejne kroki rozwoju)
