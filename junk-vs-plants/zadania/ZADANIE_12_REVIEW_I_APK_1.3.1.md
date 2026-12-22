@@ -5,7 +5,7 @@
 Historia:
 - 2026-12-21: dwa razy wstrzymane po review. Trzecie review bez uwag. Review kodu jest zakończone.
 - 2026-12-22: APK wgrany 2026-12-21 był podpisany kluczem debug środowiska Codexa, a nie kluczem autora (wersje 1.0.0–1.3.0). Nie instaluje się jako aktualizacja.
-- Teraz: **pomiń krok 1** i wykonaj tylko krok 2, z kluczem autora z Google Drive (niżej).
+- Teraz: **pomiń krok 1** i wykonaj tylko krok 2, z kluczem autora z Google Drive (niżej). Klucz wgrywa zadanie 13. Jeśli ma ono inny status niż ZREALIZOWANE, sprawdź mimo to, czy plik jest już na Drive.
 
 ## Krok 1. Review
 
