@@ -5,7 +5,8 @@
 Historia:
 - 2026-12-21: dwa razy wstrzymane po review. Trzecie review bez uwag. Review kodu jest zakończone.
 - 2026-12-22: APK wgrany 2026-12-21 był podpisany kluczem debug środowiska Codexa, a nie kluczem autora (wersje 1.0.0–1.3.0). Nie instaluje się jako aktualizacja.
-- Teraz: **pomiń krok 1** i wykonaj tylko krok 2, z kluczem autora z Google Drive (niżej). Klucz wgrywa zadanie 13. Jeśli ma ono inny status niż ZREALIZOWANE, sprawdź mimo to, czy plik jest już na Drive.
+- 2026-12-22: doszła jeszcze jedna zmiana w grze, ekran końca gry. Wygrana i przegrana mają przyciemnienie, nad nim widać napis, nagrody i kolorowe przyciski. Polecany przycisk jest zielony: po wygranej „Wróć na ścieżkę”, po przegranej „Zagraj ponownie”. Po wygranym poziomie ścieżki dochodzi żółty „Następny poziom”, gdy następny poziom jest już otwarty. Zmiana jest w `scripts/main.gd` (`_open_end_layer`, `_end_extra`, `_show_end_buttons`, `_next_path_level`), w `scripts/i18n/core.gd` (`next_level`) i w `tests/screenshots.gd` (ujęcia `win`, `win_month_N`, `lose`).
+- Teraz: zamiast całego kroku 1 zrób **krótkie review tylko tej zmiany** (commity po `3e79804`) i uruchom `tests/run_all.sh`. Istotne uwagi: zatrzymaj się tak, jak opisuje krok 1. Brak istotnych uwag: wykonaj krok 2 z kluczem autora z Google Drive (niżej). Klucz wgrywa zadanie 13. Jeśli ma ono inny status niż ZREALIZOWANE, sprawdź mimo to, czy plik jest już na Drive.
 
 ## Krok 1. Review
 
@@ -56,7 +57,7 @@ Zapisz review jako komentarz w pull requeście. Uwagi podziel na **istotne** (b�
    export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
    ```
    Albo ustaw te same wartości w Editor Settings → Export → Android (Debug Keystore, Debug Keystore User, Debug Keystore Pass) w ustawieniach edytora tego środowiska, nie w repozytorium.
-5. Wyeksportuj APK presetem „Android” z commita `37d4306` (stan po review; późniejsze commity zmieniają tylko dokumenty). Nazwa pliku: `JvP_v1.3.1.apk`. Instrukcja: „Jak zbudować APK na Androida” w `README.md`.
+5. Wyeksportuj APK presetem „Android” z ostatniego commita gałęzi pull requesta (po `git pull`; zapisz jego skrócony hash). Nazwa pliku: `JvP_v1.3.1.apk`. Instrukcja: „Jak zbudować APK na Androida” w `README.md`.
 6. Sprawdź podpis gotowego pliku: `keytool -printcert -jarfile JvP_v1.3.1.apk`. Odcisk SHA256 musi być równy odciskowi wyżej. Inny odcisk: nie wgrywaj pliku, wpisz `WSTRZYMANE (data): inny podpis APK`.
 7. Usuń klucz z dysku: `rm -rf /tmp/jvp-key`.
 8. Wgraj plik na Google Drive autora, do folderu `Junk vs Plants/wydania`:
@@ -71,7 +72,7 @@ Zapisz review jako komentarz w pull requeście. Uwagi podziel na **istotne** (b�
 
    - APK: <link do nowego pliku na Google Drive>
    - Folder z wydaniami: <link do folderu wydania na Google Drive>
-   - Commit: 37d4306
+   - Commit: <skrócony hash commita, z którego zbudowano APK>
    - Data: <RRRR-MM-DD>
    - Podpis SHA-256: C5:D8:56:F7:DA:FC:C1:B2:55:C1:67:DC:DA:30:C3:ED:FA:2A:19:0A:81:67:FD:4A:F4:42:06:CB:6D:E2:E1:5C
    ```

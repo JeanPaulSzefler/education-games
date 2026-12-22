@@ -284,6 +284,13 @@ var wave_counter_label: Label
 # z kluczem "away" (patrz sekcja "Kradziez lupu").
 # Otwarte okienko pauzy albo "Czy na pewno?" (null = gra toczy sie normalnie).
 var pause_layer: CanvasLayer
+# Ekran wygranej (notatki 2026-12-22): przyciemniona plansza, a na wierzchu tylko
+# napis, nagrody i przyciski. Wszystko z _end_label, nagrod i przyciskow konca
+# gry trafia na te warstwe, gdy istnieje (_end_parent).
+var end_layer: CanvasLayer
+var won_game := false
+const END_LAYER := 9
+const END_SHADE := Color(0.03, 0.05, 0.03, 0.86)
 var top_buttons: Array = []
 # plant_idx -> pozostaly czas odnowienia (s); brak wpisu = roslina gotowa.
 var plant_cooldowns := {}
@@ -4018,17 +4025,13 @@ func _lose_game(reason := "") -> void:
 	_hide_top_buttons()
 	message_label.text = Lang.t("lose_message")
 
-	var overlay := ColorRect.new()
-	overlay.color = Color(0.05, 0.05, 0.05, 0.75)
-	overlay.position = Vector2(0, 0)
-	overlay.size = Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(overlay)
+	# Ten sam przyciemniony ekran co przy wygranej (dawny ColorRect nie przykrywal planszy).
+	_open_end_layer()
 
 	var icon := _make_sprite(last_enemy_texture, 320)
 	icon.position = Vector2(VIEWPORT_WIDTH / 2.0 - 160, VIEWPORT_HEIGHT / 2.0 - 220)
 	icon.scale = Vector2(0.01, 0.01)
-	add_child(icon)
+	_end_parent().add_child(icon)
 	var icon_tw := icon.create_tween()
 	icon_tw.tween_property(icon, "scale", Vector2(1, 1), 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -4058,13 +4061,32 @@ func _end_label(text: String, font_size: int, color: Color, y: float) -> Label:
 	label.size = Vector2(900, font_size + 16)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(label)
+	_end_parent().add_child(label)
 	return label
+
+# Rodzic elementow ekranu konca gry: warstwa wygranej albo sama scena.
+func _end_parent() -> Node:
+	return end_layer if end_layer != null else self
+
+# Przyciemnia cala gre (plansze, pasek roslin, napisy) i blokuje tapniecia w nia.
+func _open_end_layer() -> void:
+	end_layer = CanvasLayer.new()
+	end_layer.layer = END_LAYER
+	add_child(end_layer)
+	var shade := ColorRect.new()
+	shade.color = END_SHADE
+	shade.position = Vector2.ZERO
+	shade.size = Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.modulate.a = 0.0
+	end_layer.add_child(shade)
+	shade.create_tween().tween_property(shade, "modulate:a", 1.0, 0.35)
 
 func _win_game() -> void:
 	if game_over:
 		return
 	game_over = true
+	won_game = true
 	_hide_duel_view()
 	_hide_top_buttons()
 	message_label.text = Lang.t("win_message")
@@ -4079,10 +4101,11 @@ func _win_game() -> void:
 		if not plant_lost:
 			GameState.record_bingo("win_no_loss")
 
+	_open_end_layer()
 	_spawn_confetti()
-	_end_label(Lang.t("win_title"), 64, Color(1.0, 0.85, 0.2), VIEWPORT_HEIGHT / 2.0 - 120)
+	_end_label(Lang.t("win_title"), 72, Color(1.0, 0.85, 0.2), WIN_TITLE_Y)
 
-	var y := VIEWPORT_HEIGHT / 2.0 - 10
+	var y := WIN_REWARDS_Y
 	if event_game:
 		_show_event_reward()
 	elif team or duel:
@@ -4102,13 +4125,11 @@ func _show_event_reward() -> void:
 	var reward := GameState.complete_event_stage(stars)
 	if stars > 0:
 		message_label.text = Lang.f("stars_got", [stars])
-	_show_rewards(reward, VIEWPORT_HEIGHT / 2.0 - 10)
+		_end_label(Lang.f("stars_got", [stars]), 24, Color(1.0, 0.95, 0.7), WIN_TITLE_Y + 96)
+	_show_rewards(reward, WIN_REWARDS_Y)
 	# Wyzwanie sezonowe: etap 5 odblokowuje roslinke miesiaca.
 	if reward.get("plant", -1) >= 0:
-		var plant_label := _end_label(Lang.f("seasonal_plant_got", [PlantData.name_of(reward["plant"])]), 26, Color(1.0, 0.9, 0.4), VIEWPORT_HEIGHT / 2.0 + 90)
-		var plant_icon := UiIcons.plant_icon(reward["plant"], 64)
-		plant_icon.position = Vector2(VIEWPORT_WIDTH / 2.0 - 32, plant_label.position.y + 40)
-		add_child(plant_icon)
+		_end_extra(Lang.f("seasonal_plant_got", [PlantData.name_of(reward["plant"])]), UiIcons.plant_icon(reward["plant"], 64), Color(1.0, 0.9, 0.4))
 
 # Rzad nagrod na ekranie konca gry: rubiny, roslimonety, ruchy i sadzonki.
 func _show_rewards(reward: Dictionary, y: float) -> void:
@@ -4129,10 +4150,29 @@ func _show_rewards(reward: Dictionary, y: float) -> void:
 func _show_sticker(sticker: String) -> void:
 	if sticker == "":
 		return
-	var label := _end_label(Lang.f("sticker_got", [Stickers.title(sticker)]), 22, Color(1.0, 0.95, 0.7), VIEWPORT_HEIGHT / 2.0 + 70)
-	var icon := Stickers.icon(sticker, 56)
-	icon.position = Vector2(VIEWPORT_WIDTH / 2.0 - 28, label.position.y + 34)
-	add_child(icon)
+	_end_extra(Lang.f("sticker_got", [Stickers.title(sticker)]), Stickers.icon(sticker, 56), Color(1.0, 0.95, 0.7))
+
+# Dodatkowa nagroda pod rzedem nagrod (roslinka miesiaca, naklejka): napis i ikona.
+# Dwie naraz stoja obok siebie, kazda w swojej polowie ekranu.
+var end_extras: Array = []
+const WIN_TITLE_Y := 120.0
+const WIN_REWARDS_Y := 270.0
+const WIN_EXTRA_Y := 370.0
+
+func _end_extra(text: String, icon: Control, color: Color) -> void:
+	var label := _end_label(text, 22, color, WIN_EXTRA_Y)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_end_parent().add_child(icon)
+	end_extras.append([label, icon])
+	var n := end_extras.size()
+	var slot_w: float = VIEWPORT_WIDTH / float(n)
+	for i in range(n):
+		var l: Label = end_extras[i][0]
+		var ic: Control = end_extras[i][1]
+		var cx: float = slot_w * (i + 0.5)
+		l.size = Vector2(min(900.0, slot_w - 40.0), 60)
+		l.position = Vector2(cx - l.size.x / 2.0, WIN_EXTRA_Y)
+		ic.position = Vector2(cx - ic.size.x / 2.0, WIN_EXTRA_Y + 64)
 
 # --- Pojedynek ze znajomym ---
 # Kazdy pokonany wrog idzie do znajomego jako zwykly smieciostwor, a co 10. jako
@@ -4341,7 +4381,7 @@ func _spawn_confetti() -> void:
 		Color(0.4, 0.85, 0.4), Color(0.8, 0.4, 0.9),
 	])
 	particles.color_ramp = gradient
-	add_child(particles)
+	_end_parent().add_child(particles)
 
 	var cleanup := get_tree().create_timer(3.2)
 	cleanup.timeout.connect(particles.queue_free)
@@ -4355,7 +4395,10 @@ func _show_ruby_reward(pos: Vector2, icon_size: float, fade := true, amount := "
 	box.pivot_offset = box.size / 2.0
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.scale = Vector2(0.01, 0.01)
-	add_child(box)
+	if fade:
+		add_child(box)
+	else:
+		_end_parent().add_child(box)
 
 	var plus := Label.new()
 	plus.text = amount
@@ -4386,20 +4429,43 @@ func _make_square_texture(size: int) -> ImageTexture:
 	img.fill(Color(1, 1, 1, 1))
 	return ImageTexture.create_from_image(img)
 
+# Przyciski konca gry (notatki 2026-12-22): na srodku ekranu, duze i kolorowe.
+# Zielony jest ten, ktory warto kliknac: po wygranej wyjscie (sciezka / wydarzenie),
+# po przegranej "Zagraj ponownie". Drugi jest szary. Po wygranym poziomie sciezki
+# dochodzi trzeci, zolty "Nastepny poziom" - tylko gdy nastepny poziom jest juz otwarty
+# (jesli przed nim trzeba odebrac roslinke na sciezce, zostaje "Wroc na sciezke").
+const END_BTN_SIZE := Vector2(300, 66)
+const END_BTN_GAP := 32.0
+# END_LEAVE_COLOR: zielony (przycisk polecany), END_RETRY_COLOR: szary (drugi).
+const END_RETRY_COLOR := Color(0.42, 0.44, 0.47)
+const END_LEAVE_COLOR := Color(0.2, 0.62, 0.25)
+const END_NEXT_COLOR := Color(0.96, 0.76, 0.16)
+const END_NEXT_TEXT_COLOR := Color(0.3, 0.18, 0.02)
+
+func _end_button(text: String, color: Color, x: float, y: float, text_color := Color(1, 1, 1)) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.position = Vector2(x, y)
+	btn.size = END_BTN_SIZE
+	btn.pivot_offset = END_BTN_SIZE / 2.0
+	btn.add_theme_font_size_override("font_size", 24)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		btn.add_theme_color_override(state, text_color)
+	UiIcons.style_button(btn, color, 14)
+	_end_parent().add_child(btn)
+	return btn
+
 func _show_end_buttons() -> void:
-	var y := GRID_TOP + ROWS * CELL + 150
+	# Wygrana: przyciski pod nagrodami; przegrana: nizej, pod wynikiem trybu nieskonczonego.
+	var y: float = VIEWPORT_HEIGHT - 190.0 if won_game else VIEWPORT_HEIGHT - END_BTN_SIZE.y - 18.0
 	if team or duel:
-		var back_btn := Button.new()
-		back_btn.text = Lang.t("back_to_path")
-		back_btn.position = Vector2(GRID_LEFT, y)
-		back_btn.size = Vector2(250, 40)
+		var back_btn := _end_button(Lang.t("back_to_path"), END_LEAVE_COLOR, VIEWPORT_WIDTH / 2.0 - END_BTN_SIZE.x / 2.0, y)
 		back_btn.pressed.connect(_leave_to_level_select)
-		add_child(back_btn)
 		return
-	var retry_btn := Button.new()
-	retry_btn.text = Lang.t("play_again")
-	retry_btn.position = Vector2(GRID_LEFT, y)
-	retry_btn.size = Vector2(250, 40)
+	var next_idx := _next_path_level()
+	var count := 3 if next_idx >= 0 else 2
+	var left_x: float = VIEWPORT_WIDTH / 2.0 - (count * END_BTN_SIZE.x + (count - 1) * END_BTN_GAP) / 2.0
+	var retry_btn := _end_button(Lang.t("play_again"), END_RETRY_COLOR if won_game else END_LEAVE_COLOR, left_x, y)
 	retry_btn.pressed.connect(func():
 		# Wydarzenie skonczylo sie w trakcie gry: etapu nie da sie juz powtorzyc.
 		if event_game and GameState.playing_seconds_left() == 0:
@@ -4409,11 +4475,23 @@ func _show_end_buttons() -> void:
 			get_tree().change_scene_to_file("res://scenes/PlantSelect.tscn")
 		else:
 			get_tree().reload_current_scene())
-	add_child(retry_btn)
 
-	var select_btn := Button.new()
-	select_btn.text = Lang.t("back_to_event") if event_game else Lang.t("choose_level")
-	select_btn.position = Vector2(GRID_LEFT + 270, y)
-	select_btn.size = Vector2(250, 40)
+	var select_btn := _end_button(Lang.t("back_to_event") if event_game else Lang.t("back_to_path"), END_LEAVE_COLOR if won_game else END_RETRY_COLOR, left_x + END_BTN_SIZE.x + END_BTN_GAP, y)
 	select_btn.pressed.connect(func(): get_tree().change_scene_to_file(GameState.play_screen() if event_game else "res://scenes/LevelSelect.tscn"))
-	add_child(select_btn)
+	if next_idx >= 0:
+		var next_btn := _end_button(Lang.t("next_level"), END_NEXT_COLOR, left_x + 2.0 * (END_BTN_SIZE.x + END_BTN_GAP), y, END_NEXT_TEXT_COLOR)
+		next_btn.pressed.connect(func():
+			# Jak tapniecie poziomu na sciezce: wybor roslin, potem gra.
+			GameState.current_level_index = next_idx
+			get_tree().change_scene_to_file("res://scenes/PlantSelect.tscn"))
+
+# Indeks nastepnego poziomu sciezki, jesli po tej wygranej mozna od razu w niego
+# zagrac; -1 w innych trybach, po przegranej, na ostatnim poziomie albo gdy
+# nastepny poziom czeka jeszcze na odebranie roslinki na sciezce.
+func _next_path_level() -> int:
+	if not won_game or team or duel or event_game or endless:
+		return -1
+	var nxt: int = GameState.current_level_index + 1
+	if nxt >= LevelData.LEVELS.size() or not GameState.is_level_unlocked(nxt):
+		return -1
+	return nxt

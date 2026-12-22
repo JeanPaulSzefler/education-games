@@ -3,7 +3,8 @@ extends Node
 # Zrzuty ekranu do przegladu (nie test automatyczny). Wymaga renderera (nie --headless):
 #   xvfb-run -s "-screen 0 1280x720x24" Godot --path . --rendering-driver opengl3 res://tests/Screenshots.tscn
 # SHOTS_DIR - katalog na pliki PNG (domyslnie user://shots). SHOTS - lista ujec po przecinku:
-#   month_N (wyzwanie sezonowe, miesiac N), snail, select, path, sorting, scene:<sciezka>
+#   month_N (wyzwanie sezonowe, miesiac N), snail, select, path, sorting, win (ekran wygranej
+#   na sciezce), win_month_N (wygrana etapu 5 wyzwania sezonowego), lose, scene:<sciezka>
 const TEST_YEAR := 2030
 
 var out_dir := "user://shots"
@@ -38,7 +39,46 @@ func _main(loadout: Array) -> Node:
 	return main
 
 func _take(shot: String) -> void:
-	if shot.begins_with("month_"):
+	if shot == "lose":
+		Lang.current = 0
+		GameState.clear_event_game()
+		GameState.play_kind = ""
+		GameState.current_level_index = 4
+		var lmain := await _main([0, 1, 3, 11, 2])
+		await _wait(2.0)
+		lmain._lose_game()
+		await _wait(2.0)
+		await _save(shot)
+		lmain.queue_free()
+		await get_tree().process_frame
+	elif shot == "win" or shot.begins_with("win_month_"):
+		Lang.current = 0
+		GameState.clear_event_game()
+		var loadout := [0, 1, 3, 11, 2]
+		if shot == "win":
+			GameState.play_kind = ""
+			GameState.current_level_index = 4
+			# Nastepny poziom otwarty: rosliny sprzed niego odebrane (przycisk "Nastepny poziom").
+			for p_idx in range(PlantData.TYPES.size()):
+				if PlantData.TYPES[p_idx].get("unlock_level", 1) == 6 and not GameState.claimed_plants.has(p_idx):
+					GameState.claimed_plants.append(p_idx)
+		else:
+			var wm := int(shot.substr(10))
+			GameState.seasonal_forced = SeasonalData.ym_of(TEST_YEAR, wm)
+			GameState.refresh_seasonal()
+			GameState.plant_coins = 500
+			GameState.start_seasonal_game(4, false)
+		var main := await _main(loadout)
+		for r in range(5):
+			main._place_plant(0, 1, r)
+			main._place_plant(3, 3, r)
+		await _wait(3.0)
+		main._win_game()
+		await _wait(2.5)
+		await _save(shot)
+		main.queue_free()
+		await get_tree().process_frame
+	elif shot.begins_with("month_"):
 		var month := int(shot.substr(6))
 		GameState.clear_event_game()
 		GameState.seasonal_forced = SeasonalData.ym_of(TEST_YEAR, month)

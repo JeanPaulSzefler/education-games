@@ -86,6 +86,7 @@ const STRINGS := {
 	"waiting_for_friend": ["Czekam na znajomego...", "Waiting for your friend...", "Esperando a tu amigo...", "J'attends ton ami...", "Warte auf deinen Freund...", "Esperando seu amigo...", "Чекаю на друга..."],
 	"choose_level": ["Wybierz poziom", "Choose level", "Elegir nivel", "Choisir un niveau", "Level wählen", "Escolher nível", "Обрати рівень"],
 	"back_to_path": ["Wróć na ścieżkę", "Back to the path", "Volver al camino", "Retour au chemin", "Zurück zum Weg", "Voltar ao caminho", "Назад на стежку"],
+	"next_level": ["Następny poziom", "Next level", "Siguiente nivel", "Niveau suivant", "Nächstes Level", "Próximo nível", "Наступний рівень"],
 	"back_to_event": ["Wróć do wydarzenia", "Back to the event", "Volver al evento", "Retour à l'événement", "Zurück zum Event", "Voltar ao evento", "Назад до події"],
 	"sticker_got": ["Nowa naklejka do albumu: %s", "New album sticker: %s", "Nueva pegatina para el álbum: %s", "Nouvel autocollant pour l'album : %s", "Neuer Sticker fürs Album: %s", "Novo adesivo para o álbum: %s", "Нова наліпка в альбом: %s"],
 	"sticker_bee": ["Pszczółka", "Bee", "Abejita", "Abeille", "Bienchen", "Abelhinha", "Бджілка"],

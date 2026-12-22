@@ -17,6 +17,7 @@ Poprawki z notatek autorki z 2026-12-20 (plan: `notatki/PLAN_WYKONAWCZY_2026-12-
 - **Grządkowe klocki:** klocek, który nigdzie się nie zmieści, jest czerwony; rząd lub kolumna, które znikną, świecą, zanim gracz puści klocek; na grządce widać linie pól.
 - **Róża:** pocisk lecący pod kątem z innego rzędu trafia też śmiecia, który dopiero zszedł ze ścieżki (wcześniej znikał nad żwirem). Gdy na planszy nie ma śmieci, strzela w kupkę śmieci najbliższą domu.
 - **Ogród:** wybrana pszczółka świeci na złoto i pulsuje; czekająca świeci słabiej.
+- **Koniec gry:** po wygranej cała gra jest przyciemniona, a na wierzchu widać tylko napis „Wygrana!”, nagrody (rubiny, roślimonety, sadzonki, roślinkę miesiąca, naklejkę) i dwa duże przyciski: „Zagraj ponownie” i „Wróć na ścieżkę” (w wydarzeniu: „Wróć do wydarzenia”). Po wygranej zielony jest „Wróć na ścieżkę”, a po przegranej „Zagraj ponownie”; drugi przycisk jest szary. Po wygranym poziomie ścieżki dochodzi trzeci, żółty przycisk „Następny poziom” (prowadzi do wyboru roślin na kolejny poziom). Nie ma go po przegranej, w wydarzeniach, w grze ze znajomym, na ostatnim poziomie i wtedy, gdy przed następnym poziomem trzeba jeszcze odebrać roślinkę na ścieżce. Ekran przegranej też jest teraz przyciemniony (wcześniej cień nie przykrywał planszy).
 - **Ogrodowa poczta:** gołąb leci przodem (wcześniej leciał tyłem).
 - **Budowanie ścieżki:** Mrozoroślinka strzela raz w najbliższego śmiecia w zasięgu, zamraża go na 5 s (z ulepszeniami dłużej) i znika, zwalniając pole. Wcześniej tylko niewidocznie spowalniała śmieci w pobliżu.
 
