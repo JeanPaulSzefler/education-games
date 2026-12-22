@@ -1,6 +1,8 @@
 # Zadanie 13: klucz podpisu APK na Google Drive
 
-**Status: NIEZREALIZOWANE**
+**Status: ZREALIZOWANE (2026-12-22)**
+
+Wynik: klucz znaleziony w domyślnym miejscu Godota, odcisk SHA256 zgodny z podanym w kroku 2. Autor wgrał `debug.keystore` do folderu `klucz-podpisu` ręcznie (konektor Drive nie mógł wysłać pliku spoza folderu repozytorium). Na Drive: 2666 bajtów, jak oryginał; folder i plik prywatne, tylko autor; bez linków do udostępniania.
 
 **Wykonawca:** Claude Code w VS Code na komputerze autora, tym, na którym jest Godot i z którego eksportowano wersje 1.0.0–1.3.0. To zadanie nie jest dla Codexa, bo klucz jest tylko na tym komputerze.
 
