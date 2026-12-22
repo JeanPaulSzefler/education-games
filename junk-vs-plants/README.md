@@ -166,6 +166,7 @@ Android zainstaluje nową wersję jako aktualizację tylko wtedy, gdy APK jest p
   `C5:D8:56:F7:DA:FC:C1:B2:55:C1:67:DC:DA:30:C3:ED:FA:2A:19:0A:81:67:FD:4A:F4:42:06:CB:6D:E2:E1:5C`
 - Przed wgraniem APK sprawdź odcisk: `keytool -printcert -jarfile JvP_vX.Y.Z.apk` (pole SHA256). Jeśli jest inny, **nie publikuj** pliku.
 - Pliku klucza (`debug.keystore` ani innego) nigdy nie dodawaj do repozytorium, bo repozytorium jest publiczne.
+- Kopia klucza autora dla Codexa jest w prywatnym folderze na Google Drive autora (`Junk vs Plants/klucz-podpisu`). Codex wskazuje ją Godotowi zmiennymi `GODOT_ANDROID_KEYSTORE_DEBUG_PATH`, `..._USER` i `..._PASSWORD` (szczegóły: `zadania/ZADANIE_12_REVIEW_I_APK_1.3.1.md`).
 
 Starsze pliki `.apk` są śledzone przez Git, a `.gdignore` sprawia, że Godot pomija ten folder.
 

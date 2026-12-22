@@ -1,21 +1,11 @@
 # Zadanie 12: review wersji 1.3.1 i APK na Google Drive
 
-**Status: WSTRZYMANE (2026-12-22): APK z innym podpisem**
+**Status: NIEZREALIZOWANE (ponowny eksport APK 1.3.1 kluczem autora)**
 
-2026-12-22: APK 1.3.1 na Drive (eksport z 2026-12-21, commit `37d4306`) jest podpisany kluczem debug środowiska Codexa, a nie kluczem autora, którym podpisane są wersje 1.0.0–1.3.0. Nie zainstaluje się jako aktualizacja 1.3.0. Ten plik nie jest wydaniem. Zadanie wraca po decyzji autora, skąd wziąć klucz (sekcja „Podpis APK” w `README.md`). Review kodu jest zakończone, bez uwag.
-
-Historia: 2026-12-21 wstrzymane dwa razy. Po pierwszym review były 4 istotne uwagi i 3 drobne, po ponownym 1 istotna (zasięg strzału do ślimaka) i 2 drobne. Poprawki są na gałęzi pull requesta (komentarze w PR #6 „Poprawki po review” i „Poprawki po ponownym review”). Zrób kolejne review: sprawdź, czy uwagi z obu review są naprawione, i przejrzyj zmiany od commita `3ddb38b`. Potem wykonaj krok 2 tak jak niżej.
-
-## Cel
-
-1. Zrób review pull requesta z wersją 1.3.1 (gałąź `claude/optimistic-meitner-jqoj2z` → `jvp-notatki-2026-10-30`).
-2. Jeśli nie ma istotnych uwag, zbuduj `JvP_v1.3.1.apk` i umieść go na Google Drive autora. W repozytorium zostaje tylko link do pliku.
-
-## Repozytorium
-
-- Repozytorium: `JeanPaulSzefler/education-games`, projekt w podfolderze `junk-vs-plants/`.
-- Pull request: z gałęzi `claude/optimistic-meitner-jqoj2z` do `jvp-notatki-2026-10-30`. Numer: #6 (https://github.com/JeanPaulSzefler/education-games/pull/6).
-- Pracuj na gałęzi pull requesta (`claude/optimistic-meitner-jqoj2z`). Nie scalaj pull requesta, to robi autor.
+Historia:
+- 2026-12-21: dwa razy wstrzymane po review. Trzecie review bez uwag. Review kodu jest zakończone.
+- 2026-12-22: APK wgrany 2026-12-21 był podpisany kluczem debug środowiska Codexa, a nie kluczem autora (wersje 1.0.0–1.3.0). Nie instaluje się jako aktualizacja.
+- Teraz: **pomiń krok 1** i wykonaj tylko krok 2, z kluczem autora z Google Drive (niżej).
 
 ## Krok 1. Review
 
@@ -46,31 +36,52 @@ Zapisz review jako komentarz w pull requeście. Uwagi podziel na **istotne** (b�
 
 ## Krok 2. APK (tylko gdy nie ma istotnych uwag)
 
-1. Sprawdź, że w `export_presets.cfg` jest `version/name="1.3.1"` i `version/code=5`.
-2. Użyj klucza autora (sekcja „Podpis APK” w `README.md`). Swojego klucza debug nie używaj. Bez klucza autora zatrzymaj się i wpisz `WSTRZYMANE (data): brak klucza autora`.
-3. Wyeksportuj APK presetem „Android” (instrukcja: „Jak zbudować APK na Androida” w `README.md`) z ostatniego commita gałęzi pull requesta. Nazwa pliku: `JvP_v1.3.1.apk`.
-4. Sprawdź podpis: `keytool -printcert -jarfile JvP_v1.3.1.apk`. Odcisk SHA256 musi być taki jak w README. Inny odcisk: nie wgrywaj pliku, zatrzymaj się i wpisz `WSTRZYMANE (data): inny podpis`.
-5. Wgraj plik na Google Drive autora (masz dostęp do jego Drive'a):
-   - folder: `Junk vs Plants/wydania`. Jeśli już istnieje folder na APK tej gry, użyj go. Jeśli nie, utwórz go.
-   - nie zmieniaj ani nie usuwaj innych plików na Drive.
-   - ustaw udostępnianie pliku tak, żeby autor mógł go pobrać na telefon. Nie udostępniaj go publicznie, jeśli autor nie zdecydował inaczej.
-6. **Nie dodawaj pliku `.apk` do repozytorium.** Zamiast tego utwórz `junk-vs-plants/releases/JvP_v1.3.1.md` z treścią:
+### Klucz autora
+
+- Plik `debug.keystore` jest na Google Drive autora w folderze `Junk vs Plants/klucz-podpisu`. Folder jest prywatny.
+- To standardowy klucz debug z Godota: alias `androiddebugkey`, hasło magazynu i klucza `android`.
+- Odcisk SHA-256 certyfikatu musi być dokładnie taki:
+  `C5:D8:56:F7:DA:FC:C1:B2:55:C1:67:DC:DA:30:C3:ED:FA:2A:19:0A:81:67:FD:4A:F4:42:06:CB:6D:E2:E1:5C`
+- Jeśli w folderze nie ma pliku albo hasło lub odcisk się nie zgadzają: zatrzymaj się. Wpisz status `WSTRZYMANE (data): brak klucza autora` albo `WSTRZYMANE (data): klucz o innym odcisku`, zrób commit i push. Nie podpisuj APK żadnym innym kluczem.
+
+### Kroki
+
+1. Sprawdź, że w `export_presets.cfg` jest `version/name="1.3.1"` i `version/code=5`. Nie zmieniaj tego pliku.
+2. Pobierz `debug.keystore` z Drive do katalogu tymczasowego **poza repozytorium**, np. `/tmp/jvp-key/debug.keystore`.
+3. Sprawdź odcisk klucza: `keytool -list -v -keystore /tmp/jvp-key/debug.keystore -storepass android -alias androiddebugkey`. Pole `SHA256` musi być równe odciskowi wyżej.
+4. Wskaż klucz Godotowi zmiennymi środowiskowymi, bez zapisywania ich w projekcie:
+   ```
+   export GODOT_ANDROID_KEYSTORE_DEBUG_PATH=/tmp/jvp-key/debug.keystore
+   export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+   export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+   ```
+   Albo ustaw te same wartości w Editor Settings → Export → Android (Debug Keystore, Debug Keystore User, Debug Keystore Pass) w ustawieniach edytora tego środowiska, nie w repozytorium.
+5. Wyeksportuj APK presetem „Android” z commita `37d4306` (stan po review; późniejsze commity zmieniają tylko dokumenty). Nazwa pliku: `JvP_v1.3.1.apk`. Instrukcja: „Jak zbudować APK na Androida” w `README.md`.
+6. Sprawdź podpis gotowego pliku: `keytool -printcert -jarfile JvP_v1.3.1.apk`. Odcisk SHA256 musi być równy odciskowi wyżej. Inny odcisk: nie wgrywaj pliku, wpisz `WSTRZYMANE (data): inny podpis APK`.
+7. Usuń klucz z dysku: `rm -rf /tmp/jvp-key`.
+8. Wgraj plik na Google Drive autora, do folderu `Junk vs Plants/wydania`:
+   - Stary plik `JvP_v1.3.1.apk` z 2026-12-21 (ma zły podpis) przenieś do kosza na Drive. Jeśli się nie da, zmień jego nazwę na `JvP_v1.3.1_ZLY_PODPIS.apk`.
+   - Nowy plik wgraj jako `JvP_v1.3.1.apk`.
+   - Nie zmieniaj ani nie usuwaj innych plików na Drive. Nie zmieniaj udostępniania folderu `klucz-podpisu`.
+   - Udostępnij plik tak, żeby autor mógł go pobrać na telefon. Nie udostępniaj go publicznie.
+9. **Nie dodawaj pliku `.apk` do repozytorium.** Nadpisz `junk-vs-plants/releases/JvP_v1.3.1.md` (usuń ostrzeżenie o złym podpisie). Treść:
 
    ```
    # Junk vs Plants 1.3.1
 
-   - APK: <link do pliku na Google Drive>
-   - Folder z wydaniami: <link do folderu na Google Drive>
-   - Commit: <skrócony hash commita, z którego zbudowano APK>
+   - APK: <link do nowego pliku na Google Drive>
+   - Folder z wydaniami: <link do folderu wydania na Google Drive>
+   - Commit: 37d4306
    - Data: <RRRR-MM-DD>
-   - Podpis SHA-256: <odcisk, zgodny z README>
+   - Podpis SHA-256: C5:D8:56:F7:DA:FC:C1:B2:55:C1:67:DC:DA:30:C3:ED:FA:2A:19:0A:81:67:FD:4A:F4:42:06:CB:6D:E2:E1:5C
    ```
 
-7. W `junk-vs-plants/releases/README.md` dopisz wiersz z wersją 1.3.1 i linkiem. Jeśli pliku nie ma, utwórz go z tabelą: Wersja | Link | Commit | Data.
-8. Zmień status tego zadania i wiersz w `zadania/README.md` na `ZREALIZOWANE (data)`.
-9. Zrób commit i push na gałąź pull requesta.
+10. W `junk-vs-plants/releases/README.md` popraw wiersz 1.3.1: nowy link, nowa data, bez ostrzeżenia.
+11. Zmień status tego zadania i wiersz w `zadania/README.md` na `ZREALIZOWANE (data)`.
+12. Zrób commit i push na gałąź pull requesta. Sprawdź `git status`: żaden plik `.keystore`, `.jks` ani `.apk` nie może trafić do commita.
 
 ## Zasady
 
-- Nie zapisuj w repozytorium adresu e-mail autora ani innych danych konta. Repozytorium jest publiczne. Wolno zapisać tylko link do pliku i folderu.
+- Nie zapisuj w repozytorium adresu e-mail autora ani innych danych konta. Repozytorium jest publiczne. Wolno zapisać tylko link do pliku APK i folderu `wydania`.
+- **Klucz podpisu jest tajny.** Nie dodawaj go do repozytorium, nie wklejaj w komentarze i logi, nie kopiuj w inne miejsca na Drive, nie udostępniaj go i nie zapisuj linku do folderu `klucz-podpisu`. Po eksporcie usuń lokalną kopię.
 - Starych plików `.apk` w `releases/` nie usuwaj. O ich przeniesieniu na Drive zdecyduje autor.
