@@ -1,8 +1,7 @@
 # Junk vs Plants 1.3.1
 
-- APK: https://drive.google.com/file/d/1UiREE1n7b1MeFQyDe2cZzB_Ot5tQW8W_/view?usp=drivesdk
+- APK: https://drive.google.com/file/d/1UAjIjMnqLLtATsWRSQ7NAUWCzOtdZ0yl/view?usp=drivesdk
 - Folder z wydaniami: https://drive.google.com/drive/folders/10-Jf-IL91RY2e_23U1oERQYRC_SUbRfE
-- Commit: 37d4306
-- Data: 2026-12-21
-
-> **Uwaga (2026-12-22):** ten plik APK jest podpisany innym kluczem niż wersje 1.0.0–1.3.0 (klucz debug środowiska Codexa). Nie zainstaluje się jako aktualizacja: Android każe najpierw odinstalować grę, a to kasuje postęp na telefonie. Nie instaluj go. Poprawny plik pojawi się po ponownym eksporcie z kluczem autora (sekcja „Podpis APK” w `../README.md`).
+- Commit: a027fff
+- Data: 2026-12-22
+- Podpis SHA-256: C5:D8:56:F7:DA:FC:C1:B2:55:C1:67:DC:DA:30:C3:ED:FA:2A:19:0A:81:67:FD:4A:F4:42:06:CB:6D:E2:E1:5C
