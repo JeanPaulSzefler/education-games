@@ -25,12 +25,16 @@ const OK_BTN_COLOR := Color(0.25, 0.6, 0.25)
 const PATH_COLOR := Color(0.6, 0.5, 0.38)
 const GRASS_COLOR := Color(0.35, 0.62, 0.3)
 # Roslinki obrony: indeks w PlantData, koszt, zasieg (pola), odstep (s), obrazenia.
-# Mrozoroslinka nie rani, tylko spowalnia wrogow w zasiegu.
+# Mrozoroslinka (notatki 2026-12-20): nie da sie jej posadzic na sciezce, wiec nikt na
+# nia nie wejdzie - zamiast tego raz strzela w najblizszego smiecia w zasiegu, zamraza go
+# jak zwykle (FREEZE_TIME s, z ulepszeniami dluzej) i znika, zwalniajac pole.
 const TOWERS := [
 	{"plant": 0, "cost": 50, "range": 2.2, "interval": 1.0, "dmg": 22.0, "kind": "shot"},
 	{"plant": 3, "cost": 70, "range": 1.6, "interval": 1.5, "dmg": 14.0, "kind": "area"},
-	{"plant": 5, "cost": 40, "range": 1.6, "interval": 0.0, "dmg": 0.0, "kind": "slow"},
+	{"plant": 5, "cost": 40, "range": 2.5, "interval": 0.0, "dmg": 0.0, "kind": "freeze"},
 ]
+const FREEZE_TIME := 5.0
+const FROZEN_COLOR := Color(0.55, 0.8, 1.0)
 # Wrogowie: [tekstura, zycie, predkosc w polach na sekunde].
 const ENEMIES := [
 	["res://assets/sprites/enemies/bottle.png", 80.0, 0.35],
@@ -279,7 +283,7 @@ func _spawn(delta: float) -> void:
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(node)
 	var hp: float = data[1] * (1.0 + 0.25 * stage)
-	enemies.append({"node": node, "hp": hp, "max_hp": hp, "speed": data[2], "progress": 0.0, "slow": 1.0})
+	enemies.append({"node": node, "hp": hp, "max_hp": hp, "speed": data[2], "progress": 0.0, "frozen": 0.0})
 	_update_tower_buttons()
 
 # Pozycja na sciezce: progress to liczba przebytych pol od wejscia.
@@ -290,22 +294,22 @@ func _path_point(progress: float) -> Vector2:
 
 func _move_enemies(delta: float) -> void:
 	for e in enemies:
-		e["slow"] = 1.0
-		var pos := _path_point(e["progress"])
-		for t in towers:
-			if t["data"]["kind"] == "slow" and pos.distance_to(_cell_center(t["cell"])) <= t["data"]["range"] * CELL:
-				e["slow"] = 0.5 / t["power"]
-		e["progress"] += e["speed"] * e["slow"] * delta
+		# Zamrozony smiec stoi w miejscu, az lod puszcza.
+		if e.get("frozen", 0.0) > 0.0:
+			e["frozen"] -= delta
+			if e["frozen"] <= 0.0:
+				e["node"].modulate = Color(1, 1, 1)
+			continue
+		e["progress"] += e["speed"] * delta
 		e["node"].position = _path_point(e["progress"]) - e["node"].size / 2.0
 		if e["progress"] >= path.size() - 1:
 			_finish(false)
 			return
 
 func _shoot(delta: float) -> void:
+	var spent: Array = []
 	for t in towers:
 		var data: Dictionary = t["data"]
-		if data["kind"] == "slow":
-			continue
 		t["timer"] -= delta
 		if t["timer"] > 0.0:
 			continue
@@ -315,13 +319,39 @@ func _shoot(delta: float) -> void:
 			continue
 		t["timer"] = data["interval"]
 		var dmg: float = data["dmg"] * t["power"]
-		if data["kind"] == "area":
+		if data["kind"] == "freeze":
+			# Najblizszy smiec (jeszcze niezamrozony, jesli taki jest) dostaje lodowy pocisk.
+			in_range.sort_custom(func(a, b): return _freeze_order(a, center) < _freeze_order(b, center))
+			_freeze(in_range[0], center, t["power"])
+			spent.append(t)
+		elif data["kind"] == "area":
 			for e in in_range:
 				_hit(e, dmg, center)
 		else:
 			# Kukurydza celuje w smiecia, ktory zaszedl najdalej.
 			in_range.sort_custom(func(a, b): return a["progress"] > b["progress"])
 			_hit(in_range[0], dmg, center)
+
+	# Mrozoroslinka strzelila: znika i zwalnia pole (mozna posadzic kolejna).
+	for t in spent:
+		t["node"].queue_free()
+		towers.erase(t)
+
+func _freeze_order(e: Dictionary, center: Vector2) -> float:
+	var already := 10000.0 if e.get("frozen", 0.0) > 0.0 else 0.0
+	return already + _path_point(e["progress"]).distance_to(center)
+
+func _freeze(e: Dictionary, from: Vector2, power: float) -> void:
+	var line := Line2D.new()
+	line.points = PackedVector2Array([from, _path_point(e["progress"])])
+	line.width = 6
+	line.default_color = Color(0.6, 0.9, 1.0, 0.9)
+	add_child(line)
+	var tw := line.create_tween()
+	tw.tween_property(line, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(line.queue_free)
+	e["frozen"] = FREEZE_TIME * power
+	e["node"].modulate = FROZEN_COLOR
 
 func _hit(e: Dictionary, dmg: float, from: Vector2) -> void:
 	var line := Line2D.new()

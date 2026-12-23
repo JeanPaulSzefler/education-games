@@ -1240,6 +1240,8 @@ func _show_swarm_choice() -> void:
 # Pojemnik dostaja tylko rosliny strzelajace (GameState.SHOOTING_ROLES); Kaktus,
 # Megakaktus i inne niestrzelajace nie maja koloru i bija zwykla sila. Na planszy
 # kolor pokazuje polprzezroczyste pole ziemi pod roslina i barwny cien pod smieciem.
+# Sortowanie smieci (notatki 2026-12-20): kolor pojemnika dostaje kazda roslina z talii
+# oprocz dajacych wode (rola "generator"), a pokazuje go cale tlo jej kafelka w pasku.
 func _setup_sorting() -> void:
 	var colors := [AddonData.BIN_YELLOW, AddonData.BIN_BLUE, AddonData.BIN_BLACK]
 	colors.shuffle()
@@ -1247,26 +1249,17 @@ func _setup_sorting() -> void:
 	deck.shuffle()
 	var k := 0
 	for idx in deck:
-		if GameState.SHOOTING_ROLES.has(PlantData.TYPES[idx]["role"]):
+		if PlantData.TYPES[idx]["role"] != "generator":
 			plant_bins[idx] = colors[k % colors.size()]
 			k += 1
 	for tile in m.plant_tiles:
 		if not plant_bins.has(tile["plant_idx"]):
 			continue
-		var badge := _bin_badge(plant_bins[tile["plant_idx"]], 22)
-		badge.position = Vector2(m.TILE_ICON_SIZE - 10, 4)
-		tile["button"].add_child(badge)
+		var color: Color = AddonData.BIN_COLORS.get(plant_bins[tile["plant_idx"]], Color(0.5, 0.5, 0.5))
+		# Lekko przyciemniony/rozjasniony, zeby ikona rosliny byla czytelna takze na czarnym.
+		tile["bg_color"] = color.lightened(0.18) if color.get_luminance() < 0.3 else color.darkened(0.12)
+		tile["border_sb"].bg_color = tile["bg_color"]
 	_say(Lang.t("am_sorting_hint"))
-
-func _bin_badge(bin: String, size: float) -> Control:
-	var badge := Panel.new()
-	badge.size = Vector2(size, size)
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UiIcons.round_style(AddonData.BIN_COLORS.get(bin, Color(0.5, 0.5, 0.5)), int(size / 2.0))
-	sb.set_border_width_all(2)
-	sb.border_color = Color(1, 1, 1)
-	badge.add_theme_stylebox_override("panel", sb)
-	return badge
 
 # Pole ziemi pod roslina w kolorze pojemnika (dziecko rosliny rysowane za nia).
 func _add_soil_patch(node: Control, bin: String) -> void:
@@ -1388,8 +1381,9 @@ func _place_mirror(plant: Dictionary) -> void:
 
 # --- Atak z dwoch stron: slimaki wpelzaja z lewej (od domu) i jedza rosliny od tylu.
 # Sa zwyklymi wpisami m.enemies z kluczem "snail" - ruch i gryzienie robi _move_snail
-# (move_enemy zwraca true), wiec dzialaja na nie pociski rosliny stojacej NA LEWO od
-# slimaka, Brokul, Roza, jednorazowe i wybuchy. Aronia strzela tez do tylu. ---
+# (move_enemy zwraca true). Rosliny strzelajace, ktore maja slimaka za soba, strzelaja
+# w obie strony naraz, w kazda z polowa sily (main.gd, _snail_behind_plant); dzialaja
+# tez Brokul, Roza, jednorazowe i wybuchy, a podmuch odpycha slimaka w lewo. ---
 func spawn_snail(row: int) -> void:
 	var size: float = m.CELL - 16
 	var node: Control = UiIcons.snail(size, true)
@@ -1470,35 +1464,22 @@ func _snail_contact(e: Dictionary, plant: Dictionary, delta: float, slow: float)
 		m._plant_beaten(plant)
 
 # Najblizszy slimak za plecami rosliny (na lewo od from_x, w zasiegu range_cells pol).
+# from_x i e["x"] to lewe krawedzie: slimak liczy sie, gdy jego lewa krawedz jest
+# najwyzej range_cells pol (range_cells * CELL px) przed lewa krawedzia rosliny.
 func _snail_behind(row: int, from_x: float, range_cells: int) -> Dictionary:
 	var best := {}
-	var min_x: float = from_x - m.CELL * (range_cells + 1)
+	var min_x: float = from_x - m.CELL * range_cells
 	for e in m.enemies:
 		if e.get("snail", false) and e["row"] == row and e["x"] <= from_x and e["x"] >= min_x:
 			if best.is_empty() or e["x"] > best["x"]:
 				best = e
 	return best
 
-func has_snail_behind(row: int, from_x: float, range_cells: int) -> bool:
-	return rules.has("two_sides") and not _snail_behind(row, from_x, range_cells).is_empty()
-
-# Salwa Aronii do tylu: caly ladunek (obrazenia x liczba pociskow) trafia najblizszego slimaka.
-func volley_back(row: int, from_x: float, range_cells: int, total_dmg: float, src: int) -> void:
+# Slimak za roslina (main.gd: roslina strzela wtedy w obie strony po polowie sily).
+func snail_behind(row: int, from_x: float, range_cells: int) -> Dictionary:
 	if not rules.has("two_sides"):
-		return
-	var target := _snail_behind(row, from_x, range_cells)
-	if target.is_empty():
-		return
-	target["hp"] -= total_dmg * m._damage_mult(src, target)
-	m._flash_health_bar(target)
-	var color: Color = m._projectile_color(src)
-	for i in range(3):
-		var pellet: Control = m._make_projectile_node(color, 14)
-		pellet.position = Vector2(from_x, m.GRID_TOP + row * m.CELL + 14 + i * 18)
-		m.add_child(pellet)
-		var tw := pellet.create_tween()
-		tw.tween_property(pellet, "position:x", float(target["x"]), 0.25)
-		tw.tween_callback(pellet.queue_free)
+		return {}
+	return _snail_behind(row, from_x, range_cells)
 
 # --- Start fali: Atak z dwoch stron dopisuje slimaki do kolejki, Sztafeta odlicza poziomy ---
 func on_wave_launch(idx: int, queue: Array) -> void:

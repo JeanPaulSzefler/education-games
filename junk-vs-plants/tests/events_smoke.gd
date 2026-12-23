@@ -200,7 +200,12 @@ func _scenario_post() -> void:
 	_start("post", 0, true)
 	var main: Node = await _new_main()
 	main.water = 100
-	await _run_for(main, 14.0)
+	# Golab zrzuca paczke w losowej chwili, a smiec moze ja zabrac - czekamy, az jakas
+	# lezy na planszy (najwyzej 60 s gry), zamiast sprawdzac po stalych 14 s.
+	var waited := 0.0
+	while waited < 60.0 and main.modes.parcels.is_empty() and not main.game_over:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
 	_check(not main.modes.parcels.is_empty(), "poczta: paczka lezy na planszy (%d)" % main.modes.parcels.size())
 	var water_before: int = main.water
 	for key in main.modes.parcels.keys():

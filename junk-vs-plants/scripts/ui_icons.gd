@@ -735,13 +735,14 @@ static func padlock(size: float) -> Control:
 	return c
 
 # --- Wydarzenia 1.3.0: slimak (Atak z dwoch stron), golab i paczka (Ogrodowa poczta).
-# Opcjonalne pliki: ui/snail.png (patrzy w LEWO jak inni wrogowie), ui/pigeon.png
-# (leci w lewo), ui/parcel.png. Bez nich rysowane zastepstwa. ---
+# Opcjonalne pliki: ui/snail.png (patrzy w prawo), ui/pigeon.png
+# (patrzy w prawo, odbijany - golab leci w lewo), ui/parcel.png. Bez nich rysowane zastepstwa. ---
 # facing_right: slimak idzie w prawo (plik odbijany, rysunek lustrzany).
 static func snail(size: float, facing_right := false) -> Control:
 	var file := file_icon("snail", size)
 	if file != null:
-		file.flip_h = facing_right
+		# ui/snail.png patrzy w prawo, wiec odbijamy go tylko dla slimaka patrzacego w lewo.
+		file.flip_h = not facing_right
 		return file
 	var c := _box(size)
 	var sx := -1.0 if facing_right else 1.0
@@ -759,9 +760,12 @@ static func snail(size: float, facing_right := false) -> Control:
 	_circle(c, size, Vector2(fx.call(0.62), 0.5), 0.1, shell.darkened(0.2))
 	return c
 
+# Golab leci w lewo (nad plansza w strone domu). ui/pigeon.png patrzy w prawo,
+# wiec odbijamy go, zeby nie lecial tylem (notatki autorki, 2026-12-20).
 static func pigeon(size: float) -> Control:
 	var file := file_icon("pigeon", size)
 	if file != null:
+		file.flip_h = true
 		return file
 	var c := _box(size)
 	var grey := Color(0.62, 0.64, 0.7)

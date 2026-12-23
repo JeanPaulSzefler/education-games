@@ -226,11 +226,17 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 	if unlocked:
 		card.pressed.connect(_on_card_pressed.bind(plant_idx))
 
+	# Tlo i ramka karty jako osobny Panel: przycisk z flat = true nie rysuje swojego
+	# stylu, wiec ramka ustawiona jako styl przycisku byla niewidoczna (notatki 2026-12-20).
 	var border_sb := StyleBoxFlat.new()
 	border_sb.set_corner_radius_all(14)
-	_apply_card_state(border_sb, is_selected)
-	for state in ["normal", "hover", "pressed", "disabled"]:
-		card.add_theme_stylebox_override(state, border_sb)
+	var frame := Panel.new()
+	frame.size = card_size
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_theme_stylebox_override("panel", border_sb)
+	card.add_child(frame)
+	card.pivot_offset = card_size / 2.0
+	_apply_card_state(border_sb, is_selected, card)
 
 	cards_layer.add_child(card)
 
@@ -283,7 +289,7 @@ func _build_card(plant_idx: int, x: float, y: float) -> void:
 		lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(lock_label)
 
-	card_refs[plant_idx] = {"border_sb": border_sb}
+	card_refs[plant_idx] = {"border_sb": border_sb, "card": card}
 
 # Czy roslina moze trafic do talii na tej planszy.
 func _is_plant_allowed(plant_idx: int) -> bool:
@@ -315,7 +321,7 @@ func _on_card_pressed(plant_idx: int) -> void:
 func _update_card_visual(plant_idx: int) -> void:
 	var refs: Dictionary = card_refs[plant_idx]
 	var is_selected: bool = selected.has(plant_idx)
-	_apply_card_state(refs["border_sb"], is_selected)
+	_apply_card_state(refs["border_sb"], is_selected, refs["card"])
 
 func _update_counter() -> void:
 	counter_label.text = Lang.f("select_count", [selected.size(), max_plants])
@@ -355,8 +361,15 @@ func _loadout_key() -> int:
 func _start_game() -> void:
 	get_tree().change_scene_to_file("res://scenes/Main.tscn")
 
-# Wybrana roslina: gruba zielona ramka (6 px) i lekko zolte tlo kafelka.
-func _apply_card_state(sb: StyleBoxFlat, is_selected: bool) -> void:
-	sb.set_border_width_all(6 if is_selected else 4)
-	sb.border_color = Color(0.15, 0.8, 0.2) if is_selected else Color(0.4, 0.4, 0.35)
-	sb.bg_color = Color(0.5, 0.48, 0.22) if is_selected else Color(0.22, 0.3, 0.2)
+# Wybrana roslina: gruba zlota ramka z poswiata, jasniejsze tlo i lekko powiekszona
+# karta - gracz musi od razu widziec, co wybral. Niewybrana: cienka szara ramka.
+func _apply_card_state(sb: StyleBoxFlat, is_selected: bool, card: Control = null) -> void:
+	sb.set_border_width_all(7 if is_selected else 2)
+	sb.border_color = Color(1.0, 0.82, 0.1) if is_selected else Color(0.45, 0.45, 0.4)
+	sb.bg_color = Color(0.55, 0.62, 0.22) if is_selected else Color(0.22, 0.3, 0.2)
+	sb.shadow_color = Color(1.0, 0.9, 0.3, 0.75) if is_selected else Color(0, 0, 0, 0)
+	sb.shadow_size = 10 if is_selected else 0
+	if card != null:
+		card.scale = Vector2(1.05, 1.05) if is_selected else Vector2.ONE
+		# Wybrana karta rysuje sie nad sasiadami, zeby poswiaty nic nie zaslanialo.
+		card.z_index = 1 if is_selected else 0

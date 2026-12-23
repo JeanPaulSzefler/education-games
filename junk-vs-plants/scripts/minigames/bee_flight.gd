@@ -72,7 +72,9 @@ func _tex(file: String) -> Texture2D:
 		tex_cache[file] = load(path) if ResourceLoader.exists(path) else null
 	return tex_cache[file]
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and not is_game_pointer(event):
+		return
 	if finished:
 		return
 	var flap := false

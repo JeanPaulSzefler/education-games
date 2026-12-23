@@ -40,6 +40,31 @@ func setup_screen(bg_color: Color = Color(0.55, 0.78, 0.95), title := "") -> voi
 	back_btn.pressed.connect(go_back)
 	add_child(back_btn)
 
+# Dotyk w dowolnym miejscu ekranu (notatki 2026-12-20): gry czytajace tapniecia
+# i przesuniecia w _input zamiast _unhandled_input, bo tlo i plansza (Panel,
+# ColorRect) zjadaly dotyk i dzialal on tylko na pustym polu. Tapniecie w przycisk
+# (Wroc, okienko konca gry) nalezy do przycisku, a nie do gry.
+func is_on_button(pos: Vector2) -> bool:
+	return _button_at(self, pos)
+
+func _button_at(node: Node, pos: Vector2) -> bool:
+	for child in node.get_children():
+		if child is CanvasItem and not child.visible:
+			continue
+		if child is BaseButton and not child.disabled and child.get_global_rect().has_point(pos):
+			return true
+		if _button_at(child, pos):
+			return true
+	return false
+
+# Zdarzenie dotyku/myszy dla gry: false, gdy trafia w przycisk albo gra sie skonczyla.
+func is_game_pointer(event: InputEvent) -> bool:
+	if finished:
+		return false
+	if event is InputEventMouseButton and event.pressed and is_on_button(event.position):
+		return false
+	return true
+
 func set_info(text: String) -> void:
 	if info_label != null:
 		info_label.text = text

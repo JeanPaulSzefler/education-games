@@ -4,7 +4,7 @@ extends RefCounted
 # role: "shooter"   strzela w szkodnika w tym samym rzedzie (pole "pierce": true = pocisk przebija caly rzad)
 #       "volley"    krotki zasieg: gdy szkodnik jest najwyzej "range_cells" pol przed nia,
 #                   wystrzeliwuje naraz "volley_count" pociskow (od gory do dolu pola)
-#       "aimed"     strzela w szkodnika w DOWOLNYM rzedzie (najblizszego domu),
+#       "aimed"     strzela w szkodnika w DOWOLNYM rzedzie (najblizszego domu), a gdy ich nie ma - w kupke smieci,
 #                   pocisk leci za celem
 #       "generator" co jakis czas tworzy "water_drops" kropelek wody do zebrania (domyslnie 1)
 #       "wall"      tylko blokuje, nie atakuje
@@ -49,8 +49,10 @@ extends RefCounted
 # Kolejnosc w tablicy = indeksy zapisane w talii gracza (savegame), wiec nowe
 # rosliny dopisujemy zawsze na koncu.
 #
-# projectile_color: kolor pocisku strzelajacej rosliny (rysowany z zielona obwodka i listkiem);
-#       Color(1, 1, 1) = zielony kolec jak dawniej (Pokrzywa). counter_interval: co ile s
+# projectile_color: kolor pocisku strzelajacej rosliny - pocisk Pokrzywy przekolorowany
+#       na ten kolor (kontur i zielone kreski ruchu zostaja); Color(1, 1, 1) = oryginalny
+#       pocisk Pokrzywy. projectile_shape: "round" = okragly pocisk z cienka czarna
+#       obwodka zamiast ksztaltu Pokrzywy (Chryzantema). counter_interval: co ile s
 #       bije Brokul ("melee") - sam, gdy szkodnik jest blisko.
 #
 # description: krotki opis dla dziecka - pokazywany przy odblokowaniu rosliny
@@ -246,7 +248,7 @@ const TYPES := [
 		# 24 chrysanthemum
 		"name": "Chryzantema", "recharge": 7.0, "cost": 80, "hp": 100, "role": "splash",
 		"dmg": 24, "interval": 1.3, "splash": 0.6, "season_month": 11,
-		"projectile_color": Color(1.0, 0.65, 0.2), "color": Color(1.0, 0.7, 0.25),
+		"projectile_color": Color(1.0, 0.65, 0.2), "projectile_shape": "round", "color": Color(1.0, 0.7, 0.25),
 		"texture": "res://assets/sprites/plants/chrysanthemum.png",
 		"description": "Jej pociski rozpryskuja sie i rania tez smiecia tuz za celem.",
 	},

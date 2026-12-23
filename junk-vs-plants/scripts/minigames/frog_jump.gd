@@ -274,7 +274,9 @@ func _process(delta: float) -> void:
 	var target := FROG_SCREEN_Y + frog_prog * ROW_H
 	world.position.y = lerpf(world.position.y, target, 1.0 - exp(-9.0 * delta))
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton or event is InputEventMouseMotion) and not is_game_pointer(event):
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_jump()
 	elif event is InputEventKey and event.pressed and not event.echo:

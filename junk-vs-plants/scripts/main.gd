@@ -53,6 +53,9 @@ const ENEMY_TYPES := [
 ]
 
 const THORN_TEXTURE := "res://assets/sprites/ui/thorn.png"
+# Pocisk Pokrzywy rozdzielony na ziarno do przekolorowania i kontur z kreskami ruchu.
+const THORN_BODY_TEXTURE := "res://assets/sprites/ui/thorn_body.png"
+const THORN_LINES_TEXTURE := "res://assets/sprites/ui/thorn_lines.png"
 const WATER_DROP_TEXTURE := "res://assets/sprites/ui/water_drop.png"
 const FERTILIZER_TEXTURE := "res://assets/sprites/ui/fertilizer.png"
 const BOOST_RING_TEXTURE := "res://assets/sprites/ui/boost_ring.png"
@@ -103,6 +106,8 @@ const ONE_SHOT_ROLES := ["freeze", "burn", "bomb", "gust", "scare"]
 const LOB_TIME := 0.75
 const LOB_ARC := 90.0
 const LOB_LEAD := 36.0
+# Kasztan w puste pole przed Kasztanowcem (slimak za nim, przed nim pusto): tyle pol dalej.
+const LOB_EMPTY_CELLS := 3.0
 var lobs: Array = []
 # Losowa talia, w ktorej jedynymi bijacymi sa jednorazowe: tyle s odnawiania.
 const QUICK_ONE_SHOT_RECHARGE := 1.0
@@ -279,6 +284,13 @@ var wave_counter_label: Label
 # z kluczem "away" (patrz sekcja "Kradziez lupu").
 # Otwarte okienko pauzy albo "Czy na pewno?" (null = gra toczy sie normalnie).
 var pause_layer: CanvasLayer
+# Ekran wygranej (notatki 2026-12-22): przyciemniona plansza, a na wierzchu tylko
+# napis, nagrody i przyciski. Wszystko z _end_label, nagrod i przyciskow konca
+# gry trafia na te warstwe, gdy istnieje (_end_parent).
+var end_layer: CanvasLayer
+var won_game := false
+const END_LAYER := 9
+const END_SHADE := Color(0.03, 0.05, 0.03, 0.86)
 var top_buttons: Array = []
 # plant_idx -> pozostaly czas odnowienia (s); brak wpisu = roslina gotowa.
 var plant_cooldowns := {}
@@ -787,7 +799,12 @@ func _build_tile(y: float, icon_texture: String) -> Dictionary:
 # w prawo, zeby od razu bylo widac, co zostanie posadzone/uzyte.
 func _set_tile_selected(tile: Dictionary, selected: bool, border_color: Color) -> void:
 	var sb: StyleBoxFlat = tile["border_sb"]
-	sb.bg_color = TILE_SELECTED_BG_COLOR if selected else TILE_BG_COLOR
+	# Kafelek z wlasnym tlem (Sortowanie smieci: kolor pojemnika) zostaje w tym kolorze,
+	# a wybrany jest tylko jasniejszy.
+	if tile.has("bg_color"):
+		sb.bg_color = tile["bg_color"].lightened(0.25) if selected else tile["bg_color"]
+	else:
+		sb.bg_color = TILE_SELECTED_BG_COLOR if selected else TILE_BG_COLOR
 	sb.set_border_width_all(TILE_SELECTED_BORDER_WIDTH if selected else TILE_BORDER_WIDTH)
 	sb.border_color = TILE_SELECTED_BORDER_COLOR if selected else border_color
 	tile["button"].position.x = SIDEBAR_X + (TILE_SELECTED_SHIFT if selected else 0.0)
@@ -810,17 +827,21 @@ func _build_plant_bar() -> void:
 		var tile := _build_tile(y, pt["texture"])
 		tile["plant_idx"] = plant_idx
 
-		# Koszt: liczba na tle malej ikonki kropli, przy prawej krawedzi kafelka.
-		var cost_icon := _make_sprite(WATER_DROP_TEXTURE, 34)
-		cost_icon.position = Vector2(TILE_WIDTH - 66, (tile_height - 34) / 2.0)
+		# Koszt: mala kropla i obok niej liczba, przy prawej krawedzi kafelka (liczba
+		# na samej kropli byla nieczytelna, a trzycyfrowa wychodzila poza nia - 1.3.1).
+		var cost_icon := _make_sprite(WATER_DROP_TEXTURE, 30)
+		cost_icon.position = Vector2(TILE_WIDTH - 98, (tile_height - 30) / 2.0)
 		tile["button"].add_child(cost_icon)
 
 		var cost_label := Label.new()
 		cost_label.text = str(pt["cost"])
-		cost_label.position = Vector2(TILE_WIDTH - 66, (tile_height - 24) / 2.0)
-		cost_label.size = Vector2(34, 24)
-		cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cost_label.add_theme_font_size_override("font_size", 15)
+		cost_label.position = Vector2(TILE_WIDTH - 66, (tile_height - 30) / 2.0)
+		cost_label.size = Vector2(56, 30)
+		cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		cost_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		cost_label.add_theme_font_size_override("font_size", 21)
+		cost_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		cost_label.add_theme_constant_override("outline_size", 5)
 		cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tile["button"].add_child(cost_label)
 
@@ -1711,18 +1732,27 @@ func _update_plants(delta: float) -> void:
 				if plant["disable_timer"] <= 0.0:
 					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
-						var target := _find_enemy_in_row(plant["row"])
-						if not target.is_empty() or _pile_in_row_between(plant["row"], plant["base_pos"].x, INF) != null:
+						var target := _find_enemy_in_row(plant["row"], plant["base_pos"].x)
+						var snail_back := _snail_behind_plant(plant)
+						if not target.is_empty() or _pile_in_row_between(plant["row"], plant["base_pos"].x, INF) != null or not snail_back.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var row: int = plant["row"]
 							var muzzle_x: float = plant["base_pos"].x + CELL
 							var dmg: float = pt["dmg"] * boost * power
 							var pierce: bool = pt.get("pierce", false)
 							var src: int = plant["type_idx"]
+							# Slimak za roslina: dwa pociski (w prawo i w lewo), kazdy z polowa sily.
+							var back: bool = not snail_back.is_empty()
+							var shot_dmg: float = dmg * (SNAIL_SPLIT if back else 1.0)
+							# Moc pocisku (trucizna Konwalii) tez dzieli sie na pol, zeby razem bylo jak zwykle.
+							var shot_power: float = power * (SNAIL_SPLIT if back else 1.0)
+							var back_x: float = plant["base_pos"].x - 18.0
 							# Olbrzym strzela w obu swoich rzedach naraz.
 							var giant_row: int = row + 1 if plant.get("giant", false) else -1
 							_animate_shooter_shot(plant, func():
-								_spawn_projectile(row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power)
+								_spawn_projectile(row, muzzle_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, shot_power)
+								if back:
+									_spawn_projectile(row, back_x, shot_dmg, pierce, 0.4, INF, Color(1, 1, 1), src, shot_power, -1.0)
 								if giant_row >= 0:
 									_spawn_projectile(giant_row, muzzle_x, dmg, pierce, 0.4, INF, Color(1, 1, 1), src, power))
 			"volley":
@@ -1733,18 +1763,22 @@ func _update_plants(delta: float) -> void:
 					if plant["atk_timer"] <= 0.0:
 						var from_x: float = plant["base_pos"].x
 						var max_x: float = from_x + CELL * (pt["range_cells"] + 1)
-						var snail_behind: bool = modes != null and modes.has_snail_behind(plant["row"], from_x, pt["range_cells"])
-						if not _find_enemy_in_row_between(plant["row"], from_x, max_x).is_empty() or _pile_in_row_between(plant["row"], from_x, max_x) != null or snail_behind:
+						var vsnail := _snail_behind_plant(plant, pt["range_cells"])
+						if not _find_enemy_in_row_between(plant["row"], from_x, max_x).is_empty() or _pile_in_row_between(plant["row"], from_x, max_x) != null or not vsnail.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var vrow: int = plant["row"]
 							var vdmg: float = pt["dmg"] * boost * power
 							var count: int = pt["volley_count"]
 							var vsrc: int = plant["type_idx"]
 							var vgiant_row: int = vrow + 1 if plant.get("giant", false) else -1
+							# Slimak za Aronia: salwa w obie strony, w kazda z polowa sily.
+							var vback: bool = not vsnail.is_empty()
+							var vshot: float = vdmg * (SNAIL_SPLIT if vback else 1.0)
+							var min_x: float = from_x - CELL * pt["range_cells"]
 							_animate_shooter_shot(plant, func():
-								_spawn_volley(vrow, from_x + CELL, vdmg, count, max_x, vsrc)
-								if modes != null:
-									modes.volley_back(vrow, from_x, pt["range_cells"], vdmg * count, vsrc)
+								_spawn_volley(vrow, from_x + CELL, vshot, count, max_x, vsrc)
+								if vback:
+									_spawn_volley(vrow, from_x - 18.0, vshot, count, max_x, vsrc, -1.0, min_x)
 								if vgiant_row >= 0:
 									_spawn_volley(vgiant_row, from_x + CELL, vdmg, count, max_x, vsrc))
 			"aimed":
@@ -1753,6 +1787,9 @@ func _update_plants(delta: float) -> void:
 					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
 						var aim_target := _find_enemy_closest_to_house()
+						# Brak szkodnikow na planszy: celuje w kupke smieci najblizsza domu.
+						if aim_target.is_empty():
+							aim_target = _find_pile_closest_to_house()
 						if not aim_target.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var origin: Vector2 = plant["base_pos"] + Vector2(CELL - 16, (CELL - 16) * 0.3)
@@ -1804,29 +1841,48 @@ func _update_plants(delta: float) -> void:
 				# Gwiazda Betlejemska: naraz w swoim rzedzie i w rzedach nad i pod nia.
 				if plant["disable_timer"] <= 0.0:
 					plant["atk_timer"] -= delta * boost * tempo
-					if plant["atk_timer"] <= 0.0 and _tri_shot_has_target(plant):
+					var tsnail := _snail_behind_plant(plant)
+					if plant["atk_timer"] <= 0.0 and (_tri_shot_has_target(plant) or not tsnail.is_empty()):
 						plant["atk_timer"] = pt["interval"]
 						var trow: int = plant["row"]
 						var tdmg: float = pt["dmg"] * boost * power
 						var tsrc: int = plant["type_idx"]
 						var tx: float = plant["base_pos"].x + CELL
+						# Slimak za nia: pocisk w jej rzedzie dzieli sie na dwa (w prawo i w lewo).
+						var tback: bool = not tsnail.is_empty()
+						var tbx: float = plant["base_pos"].x - 18.0
 						_animate_shooter_shot(plant, func():
 							for r in range(max(0, trow - 1), min(ROWS - 1, trow + 1) + 1):
-								_spawn_projectile(r, tx, tdmg, false, 0.4, INF, Color(1, 1, 1), tsrc, power))
+								var split: bool = tback and r == trow
+								_spawn_projectile(r, tx, tdmg * (SNAIL_SPLIT if split else 1.0), false, 0.4, INF, Color(1, 1, 1), tsrc, power)
+								if split:
+									_spawn_projectile(r, tbx, tdmg * SNAIL_SPLIT, false, 0.4, INF, Color(1, 1, 1), tsrc, power, -1.0))
 			"lob":
 				# Kasztanowiec: lukiem w pierwszego smiecia w rzedzie.
 				if plant["disable_timer"] <= 0.0:
 					plant["atk_timer"] -= delta * boost * tempo
 					if plant["atk_timer"] <= 0.0:
-						var lob_target := _find_enemy_in_row(plant["row"])
-						if not lob_target.is_empty():
+						var lob_target := _find_enemy_in_row(plant["row"], plant["base_pos"].x)
+						var lsnail := _snail_behind_plant(plant)
+						if not lob_target.is_empty() or not lsnail.is_empty():
 							plant["atk_timer"] = pt["interval"]
 							var ldmg: float = pt["dmg"] * boost * power
 							var lsrc: int = plant["type_idx"]
 							var lrow: int = plant["row"]
 							var lfrom: Vector2 = plant["base_pos"] + Vector2(CELL - 16, 8)
-							var land_x: float = max(lob_target["x"] - LOB_LEAD, plant["base_pos"].x + CELL * 0.6)
-							_animate_shooter_shot(plant, func(): _spawn_lob(lfrom, lrow, land_x, ldmg, lsrc))
+							# Slimak za nim: kasztan w kazda strone, kazdy z polowa sily.
+							# Strzela w obie strony nawet przy pustym polu przed nim (jak inne rosliny).
+							var lsplit: float = SNAIL_SPLIT if not lsnail.is_empty() else 1.0
+							var land_x: float = max(lob_target["x"] - LOB_LEAD, plant["base_pos"].x + CELL * 0.6) if not lob_target.is_empty() \
+									else min(plant["base_pos"].x + CELL * LOB_EMPTY_CELLS, SAFE_X - CELL * 0.5)
+							var back_land: float = lsnail["x"] - CELL * 0.4 if not lsnail.is_empty() else 0.0
+							var has_front: bool = true
+							var has_back: bool = not lsnail.is_empty()
+							_animate_shooter_shot(plant, func():
+								if has_front:
+									_spawn_lob(lfrom, lrow, land_x, ldmg * lsplit, lsrc)
+								if has_back:
+									_spawn_lob(lfrom, lrow, back_land, ldmg * lsplit, lsrc))
 			"thorns":
 				# Jezyna: smieci stojace na jej polu traca zycie (nie blokuje ich, nie da sie jej zjesc).
 				if plant["disable_timer"] <= 0.0:
@@ -1910,13 +1966,13 @@ func _cast_spell(plant: Dictionary, pt: Dictionary, strength: float) -> void:
 # Gwiazda Betlejemska strzela, gdy cokolwiek (szkodnik, kupka) jest w jej rzedzie albo obok.
 func _tri_shot_has_target(plant: Dictionary) -> bool:
 	for r in range(max(0, plant["row"] - 1), min(ROWS - 1, plant["row"] + 1) + 1):
-		if not _find_enemy_in_row(r).is_empty() or _pile_in_row_between(r, plant["base_pos"].x, INF) != null:
+		if not _find_enemy_in_row(r, plant["base_pos"].x).is_empty() or _pile_in_row_between(r, plant["base_pos"].x, INF) != null:
 			return true
 	return false
 
 # Kasztan lecacy lukiem: laduje w polu celu i rani szkodniki w tym polu i w polu za nim.
 func _spawn_lob(from: Vector2, row: int, land_x: float, dmg: float, src: int) -> void:
-	var node := _make_projectile_node(_projectile_color(src), 24)
+	var node := _make_projectile_node(_projectile_color(src), 24, _projectile_shape(src))
 	node.position = from
 	add_child(node)
 	var to := Vector2(land_x + 8.0, GRID_TOP + row * CELL + CELL * 0.45)
@@ -1978,7 +2034,7 @@ func _projectile_hit_effects(proj: Dictionary, e: Dictionary) -> void:
 			# Konwalia: trucizna bez kumulacji (nowa dopiero po wygasnieciu starej).
 			if e.get("poison_timer", 0.0) <= 0.0:
 				e["poison_timer"] = pt["poison_time"]
-				e["poison_dps"] = pt["poison_dps"] * proj["power"]
+				e["poison_dps"] = pt["poison_dps"] * proj["power"] * _damage_mult(src, e)
 				if not e.get("telegraphing", false):
 					e["node"].modulate = _enemy_base_modulate(e)
 		"splash":
@@ -2072,11 +2128,25 @@ func _animate_shooter_shot(plant: Dictionary, fire: Callable) -> void:
 func _is_untouchable(e: Dictionary) -> bool:
 	return e["x"] >= SAFE_X or e.has("away")
 
-func _find_enemy_in_row(row: int) -> Dictionary:
+# from_x: slimaki (Atak z dwoch stron) na lewo od from_x sa ZA roslina - pocisk lecacy
+# w prawo ich nie trafi, wiec sie nie licza (strzela do nich _snail_behind_plant).
+func _find_enemy_in_row(row: int, from_x := -INF) -> Dictionary:
 	for e in enemies:
 		if e["row"] == row and not _is_untouchable(e):
+			if e.get("snail", false) and e["x"] < from_x:
+				continue
 			return e
 	return {}
+
+# Atak z dwoch stron: slimak w rzedzie rosliny, za nia (na lewo), w zasiegu range_cells
+# pol. Roslina strzelajaca strzela wtedy w obie strony naraz, w kazda z polowa sily
+# (SNAIL_SPLIT), wiec razem zadaje tyle samo co zwykle (notatki 2026-12-20).
+const SNAIL_BACK_RANGE := 3
+const SNAIL_SPLIT := 0.5
+func _snail_behind_plant(plant: Dictionary, range_cells := SNAIL_BACK_RANGE) -> Dictionary:
+	if modes == null:
+		return {}
+	return modes.snail_behind(plant["row"], plant["base_pos"].x, range_cells)
 
 func _find_enemy_in_row_between(row: int, from_x: float, to_x: float) -> Dictionary:
 	for e in enemies:
@@ -2125,15 +2195,18 @@ func _find_enemy_closest_to_house() -> Dictionary:
 # src: rodzaj rosliny, ktora strzelila (Sortowanie smieci liczy po nim obrazenia,
 # a z niego bierze sie tez kolor pocisku - "projectile_color" w PlantData).
 # tint != bialy nadpisuje kolor rosliny.
-func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_frac: float = 0.4, max_x: float = INF, tint: Color = Color(1, 1, 1), src := -1, power := 1.0) -> void:
+# direction -1: pocisk leci w lewo (lustrzany) i znika na min_x albo lewej krawedzi planszy.
+func _spawn_projectile(row: int, x: float, dmg: float, pierce: bool = false, y_frac: float = 0.4, max_x: float = INF, tint: Color = Color(1, 1, 1), src := -1, power := 1.0, direction := 1.0, min_x := -INF) -> void:
 	var color := tint if tint != Color(1, 1, 1) else _projectile_color(src)
-	var node := _make_projectile_node(color, 18)
+	var node := _make_projectile_node(color, 18, _projectile_shape(src))
+	if direction < 0.0:
+		node.rotation = PI
 	node.position = Vector2(x, GRID_TOP + row * CELL + y_frac * (CELL - 16))
 	node.scale = Vector2(0.4, 0.4)
 	add_child(node)
 	var tw := node.create_tween()
 	tw.tween_property(node, "scale", Vector2(1, 1), 0.1)
-	projectiles.append({"id": _new_entity_id(), "node": node, "row": row, "x": x, "dmg": dmg, "pierce": pierce, "hit_enemies": [], "max_x": max_x, "src": src, "power": power})
+	projectiles.append({"id": _new_entity_id(), "node": node, "row": row, "x": x, "dmg": dmg, "pierce": pierce, "hit_enemies": [], "max_x": max_x, "src": src, "power": power, "dir": direction, "min_x": min_x})
 
 # Kolor pocisku rosliny src (bialy = zielony kolec Pokrzywy jak dawniej).
 func _projectile_color(src: int) -> Color:
@@ -2141,9 +2214,20 @@ func _projectile_color(src: int) -> Color:
 		return PLANT_TYPES[src].get("projectile_color", Color(1, 1, 1))
 	return Color(1, 1, 1)
 
-# Pocisk w kolorze rosliny z zielona obwodka i malym zielonym listkiem (1.5).
-# Kolor zapamietany w meta "pcolor" - korzysta z niego widok goscia (snapshot).
-func _make_projectile_node(color: Color, px: int) -> Control:
+# Ksztalt pocisku rosliny src: "round" (Chryzantema) albo "" (pocisk Pokrzywy).
+func _projectile_shape(src: int) -> String:
+	if src >= 0 and src < PLANT_TYPES.size():
+		return PLANT_TYPES[src].get("projectile_shape", "")
+	return ""
+
+# Pocisk (notatki 2026-12-20): ten sam ksztalt co u Pokrzywy, przekolorowany na kolor
+# rosliny - ziarno (thorn_body, szare) dostaje modulate, a czarny kontur i zielone
+# kreski ruchu (thorn_lines) zostaja bez zmian. Bialy = oryginalny pocisk Pokrzywy.
+# shape "round": okragly pocisk z cienka czarna obwodka, bez listka (Chryzantema).
+# Kolor i ksztalt zapamietane w meta "pcolor"/"pshape" - korzysta z nich widok goscia.
+func _make_projectile_node(color: Color, px: int, shape := "") -> Control:
+	if shape == "round":
+		return _make_round_projectile(color, px)
 	if color == Color(1, 1, 1):
 		return _make_sprite(THORN_TEXTURE, px)
 	var node := Control.new()
@@ -2151,33 +2235,40 @@ func _make_projectile_node(color: Color, px: int) -> Control:
 	node.pivot_offset = node.size / 2.0
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	node.set_meta("pcolor", color)
+	var body := _make_sprite(THORN_BODY_TEXTURE, px)
+	body.modulate = color
+	node.add_child(body)
+	node.add_child(_make_sprite(THORN_LINES_TEXTURE, px))
+	return node
+
+func _make_round_projectile(color: Color, px: int) -> Control:
+	var node := Control.new()
+	node.size = Vector2(px, px)
+	node.pivot_offset = node.size / 2.0
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.set_meta("pcolor", color)
+	node.set_meta("pshape", "round")
 	var half := px / 2.0
+	var r := half * 0.62
 	var ring := Polygon2D.new()
-	ring.polygon = _circle_points(14)
-	ring.scale = Vector2(half, half)
+	ring.polygon = _circle_points(18)
+	ring.scale = Vector2(r + maxf(1.0, px / 12.0), r + maxf(1.0, px / 12.0))
 	ring.position = Vector2(half, half)
-	ring.color = Color(0.25, 0.62, 0.2)
+	ring.color = Color(0.05, 0.05, 0.05)
 	node.add_child(ring)
 	var core := Polygon2D.new()
-	core.polygon = _circle_points(14)
-	core.scale = Vector2(half * 0.72, half * 0.72)
+	core.polygon = _circle_points(18)
+	core.scale = Vector2(r, r)
 	core.position = Vector2(half, half)
 	core.color = color
 	node.add_child(core)
-	var leaf := Polygon2D.new()
-	leaf.polygon = PackedVector2Array([Vector2(0, -1), Vector2(0.55, 0), Vector2(0, 1), Vector2(-0.55, 0)])
-	leaf.scale = Vector2(px * 0.3, px * 0.3)
-	leaf.rotation = -0.9
-	leaf.position = Vector2(half * 0.55, half * 0.1)
-	leaf.color = Color(0.3, 0.8, 0.25)
-	node.add_child(leaf)
 	return node
 
 # Aronia: kilka pociskow naraz, rozlozonych od gory do dolu pola.
-func _spawn_volley(row: int, x: float, dmg: float, count: int, max_x: float, src := -1) -> void:
+func _spawn_volley(row: int, x: float, dmg: float, count: int, max_x: float, src := -1, direction := 1.0, min_x := -INF) -> void:
 	for i in range(count):
 		var y_frac: float = 0.05 + 0.9 * i / float(max(1, count - 1))
-		_spawn_projectile(row, x, dmg, false, y_frac, max_x, Color(1, 1, 1), src)
+		_spawn_projectile(row, x, dmg, false, y_frac, max_x, Color(1, 1, 1), src, 1.0, direction, min_x)
 
 # Mnoznik obrazen od rosliny src dla wroga e (Sortowanie smieci).
 func _damage_mult(src: int, e: Dictionary) -> float:
@@ -2187,7 +2278,8 @@ func _update_projectiles(delta: float) -> void:
 	var to_remove := []
 	for proj in projectiles:
 		var speed := PROJECTILE_SPEED * (modes.projectile_speed(proj["row"]) if modes != null else 1.0)
-		proj["x"] += speed * delta
+		# dir -1: pocisk lecacy w lewo (do slimaka za roslina, Atak z dwoch stron).
+		proj["x"] += speed * proj.get("dir", 1.0) * delta
 		proj["node"].position.x = proj["x"]
 		for e in enemies:
 			# Nietykalny szkodnik (zwirowa sciezka, niesie lup): pocisk przelatuje.
@@ -2209,7 +2301,15 @@ func _update_projectiles(delta: float) -> void:
 					if not proj["pierce"]:
 						to_remove.append(proj)
 					break
-		if (proj["x"] > GRID_LEFT + COLS * CELL or proj["x"] > proj["max_x"]) and not to_remove.has(proj):
+		# Pocisk znika na koncu trawy (poczatek zwirowej sciezki, SAFE_X) - na sciezce
+		# i tak nikogo nie rani; wczesniej w tej samej klatce trafia szkodniki, ktore
+		# juz zeszly ze sciezki. Lecacy w lewo znika na lewej krawedzi planszy.
+		var gone: bool
+		if proj.get("dir", 1.0) > 0.0:
+			gone = proj["x"] > SAFE_X or proj["x"] > proj["max_x"]
+		else:
+			gone = proj["x"] < GRID_LEFT or proj["x"] < proj.get("min_x", -INF)
+		if gone and not to_remove.has(proj):
 			to_remove.append(proj)
 	for proj in to_remove:
 		proj["node"].queue_free()
@@ -2217,14 +2317,34 @@ func _update_projectiles(delta: float) -> void:
 
 # --- Roza: pocisk leci za celem; jesli cel zginal wczesniej, leci dalej
 # prosto i trafia pierwszego napotkanego szkodnika. ---
+# Kupka smieci najblizsza domu (najmniejsza kolumna) - cel Rozy, gdy nie ma szkodnikow.
+func _find_pile_closest_to_house() -> Dictionary:
+	var best := {}
+	for pile in junk_piles.values():
+		if best.is_empty() or pile["col"] < best["col"]:
+			best = pile
+	return best
+
+func _is_pile(target: Dictionary) -> bool:
+	return target.has("col") and junk_piles.values().has(target)
+
+# Cel pocisku Rozy: szkodnik albo kupka smieci (srodek jej grafiki).
+func _homing_target_alive(target: Dictionary) -> bool:
+	return enemies.has(target) or _is_pile(target)
+
+func _homing_target_center(target: Dictionary) -> Vector2:
+	if _is_pile(target):
+		return target["node"].position + target["node"].size / 2.0
+	return _enemy_center(target)
+
 func _spawn_homing_projectile(origin: Vector2, target: Dictionary, dmg: float, src := -1) -> void:
 	var color := _projectile_color(src)
 	if color == Color(1, 1, 1):
 		color = AIMED_PROJECTILE_COLOR
-	var node := _make_projectile_node(color, 20)
+	var node := _make_projectile_node(color, 20, _projectile_shape(src))
 	node.position = origin
 	add_child(node)
-	var dir := (_enemy_center(target) - origin).normalized() if enemies.has(target) else Vector2.RIGHT
+	var dir := (_homing_target_center(target) - origin).normalized() if _homing_target_alive(target) else Vector2.RIGHT
 	homing_projectiles.append({"id": _new_entity_id(), "node": node, "pos": origin, "dir": dir, "target": target, "dmg": dmg, "src": src})
 
 func _enemy_center(e: Dictionary) -> Vector2:
@@ -2233,12 +2353,17 @@ func _enemy_center(e: Dictionary) -> Vector2:
 func _update_homing_projectiles(delta: float) -> void:
 	var to_remove := []
 	for proj in homing_projectiles:
-		if enemies.has(proj["target"]):
-			proj["dir"] = (_enemy_center(proj["target"]) - proj["pos"] - Vector2(8, 8)).normalized()
+		var aimed_pile: bool = _is_pile(proj["target"])
+		if aimed_pile or enemies.has(proj["target"]):
+			proj["dir"] = (_homing_target_center(proj["target"]) - proj["pos"] - Vector2(8, 8)).normalized()
 		proj["pos"] += proj["dir"] * HOMING_SPEED * delta
 		proj["node"].position = proj["pos"]
 		proj["node"].rotation = proj["dir"].angle()
 		var center: Vector2 = proj["pos"] + Vector2(8, 8)
+		if aimed_pile and center.distance_to(_homing_target_center(proj["target"])) < HOMING_HIT_RADIUS:
+			_damage_pile(proj["target"], proj["dmg"])
+			to_remove.append(proj)
+			continue
 		for e in enemies:
 			if _is_untouchable(e):
 				continue
@@ -2248,7 +2373,12 @@ func _update_homing_projectiles(delta: float) -> void:
 				to_remove.append(proj)
 				break
 		var p: Vector2 = proj["pos"]
-		if not to_remove.has(proj) and (p.x < GRID_LEFT - CELL or p.x > GRID_LEFT + COLS * CELL + CELL or p.y < GRID_TOP - CELL or p.y > GRID_TOP + ROWS * CELL):
+		# Na sciezce pocisk Rozy znika - chyba ze wlasnie leci do celu, ktory juz zszedl ze
+		# sciezki (lewa krawedz przed SAFE_X): srodek takiego smiecia jest jeszcze nad
+		# zwirem, a pocisk lecacy pod katem z innego rzedu dosiegnalby go dopiero tam.
+		var tracking: bool = (aimed_pile or enemies.has(proj["target"])) and not (enemies.has(proj["target"]) and _is_untouchable(proj["target"]))
+		var off_grass: bool = p.x > SAFE_X and not tracking
+		if not to_remove.has(proj) and (p.x < GRID_LEFT - CELL or off_grass or p.x > GRID_LEFT + COLS * CELL or p.y < GRID_TOP - CELL or p.y > GRID_TOP + ROWS * CELL):
 			to_remove.append(proj)
 	for proj in to_remove:
 		proj["node"].queue_free()
@@ -2270,7 +2400,11 @@ func _update_enemies(delta: float) -> void:
 		if e.get("push_left", 0.0) > 0.0:
 			var step: float = min(e["push_left"], GUST_SPEED * delta)
 			e["push_left"] -= step
-			e["x"] = min(e["x"] + step, float(GRID_LEFT + COLS * CELL))
+			# Slimak (idzie od domu w prawo) jest odpychany w lewo, z powrotem do startu.
+			if e.get("snail", false):
+				e["x"] = max(e["x"] - step, float(GRID_LEFT) - CELL * 0.5)
+			else:
+				e["x"] = min(e["x"] + step, float(GRID_LEFT + COLS * CELL))
 			e["node"].position.x = e["x"]
 			continue
 
@@ -3607,7 +3741,7 @@ func _build_snapshot() -> Dictionary:
 		plant_rows.append([p["id"], p["type_idx"], p["node"].position, p["hp"], p["max_hp"], p["boosted"]])
 	var shot_rows := []
 	for s in projectiles + homing_projectiles:
-		shot_rows.append([s["id"], s["node"].position, s["node"].rotation, s["node"].get_meta("pcolor", Color(1, 1, 1)), int(s["node"].size.x)])
+		shot_rows.append([s["id"], s["node"].position, s["node"].rotation, s["node"].get_meta("pcolor", Color(1, 1, 1)), int(s["node"].size.x), s["node"].get_meta("pshape", "")])
 	var pile_rows := []
 	for pile in junk_piles.values():
 		pile_rows.append([_cell_key(pile["col"], pile["row"]), pile["node"].position, pile["hp"], pile["max_hp"]])
@@ -3743,7 +3877,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		seen[key] = true
 		var view: Dictionary = net_views.get(key, {})
 		if view.is_empty():
-			view = _add_view(key, _make_projectile_node(row[3], row[4]), row[1])
+			view = _add_view(key, _make_projectile_node(row[3], row[4], row[5] if row.size() > 5 else ""), row[1])
 		view["target"] = row[1]
 		view["node"].rotation = row[2]
 	for row in s["piles"]:
@@ -3891,17 +4025,13 @@ func _lose_game(reason := "") -> void:
 	_hide_top_buttons()
 	message_label.text = Lang.t("lose_message")
 
-	var overlay := ColorRect.new()
-	overlay.color = Color(0.05, 0.05, 0.05, 0.75)
-	overlay.position = Vector2(0, 0)
-	overlay.size = Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(overlay)
+	# Ten sam przyciemniony ekran co przy wygranej (dawny ColorRect nie przykrywal planszy).
+	_open_end_layer()
 
 	var icon := _make_sprite(last_enemy_texture, 320)
 	icon.position = Vector2(VIEWPORT_WIDTH / 2.0 - 160, VIEWPORT_HEIGHT / 2.0 - 220)
 	icon.scale = Vector2(0.01, 0.01)
-	add_child(icon)
+	_end_parent().add_child(icon)
 	var icon_tw := icon.create_tween()
 	icon_tw.tween_property(icon, "scale", Vector2(1, 1), 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -3931,13 +4061,32 @@ func _end_label(text: String, font_size: int, color: Color, y: float) -> Label:
 	label.size = Vector2(900, font_size + 16)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(label)
+	_end_parent().add_child(label)
 	return label
+
+# Rodzic elementow ekranu konca gry: warstwa wygranej albo sama scena.
+func _end_parent() -> Node:
+	return end_layer if end_layer != null else self
+
+# Przyciemnia cala gre (plansze, pasek roslin, napisy) i blokuje tapniecia w nia.
+func _open_end_layer() -> void:
+	end_layer = CanvasLayer.new()
+	end_layer.layer = END_LAYER
+	add_child(end_layer)
+	var shade := ColorRect.new()
+	shade.color = END_SHADE
+	shade.position = Vector2.ZERO
+	shade.size = Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	shade.modulate.a = 0.0
+	end_layer.add_child(shade)
+	shade.create_tween().tween_property(shade, "modulate:a", 1.0, 0.35)
 
 func _win_game() -> void:
 	if game_over:
 		return
 	game_over = true
+	won_game = true
 	_hide_duel_view()
 	_hide_top_buttons()
 	message_label.text = Lang.t("win_message")
@@ -3952,10 +4101,11 @@ func _win_game() -> void:
 		if not plant_lost:
 			GameState.record_bingo("win_no_loss")
 
+	_open_end_layer()
 	_spawn_confetti()
-	_end_label(Lang.t("win_title"), 64, Color(1.0, 0.85, 0.2), VIEWPORT_HEIGHT / 2.0 - 120)
+	_end_label(Lang.t("win_title"), 72, Color(1.0, 0.85, 0.2), WIN_TITLE_Y)
 
-	var y := VIEWPORT_HEIGHT / 2.0 - 10
+	var y := WIN_REWARDS_Y
 	if event_game:
 		_show_event_reward()
 	elif team or duel:
@@ -3975,13 +4125,11 @@ func _show_event_reward() -> void:
 	var reward := GameState.complete_event_stage(stars)
 	if stars > 0:
 		message_label.text = Lang.f("stars_got", [stars])
-	_show_rewards(reward, VIEWPORT_HEIGHT / 2.0 - 10)
+		_end_label(Lang.f("stars_got", [stars]), 24, Color(1.0, 0.95, 0.7), WIN_TITLE_Y + 96)
+	_show_rewards(reward, WIN_REWARDS_Y)
 	# Wyzwanie sezonowe: etap 5 odblokowuje roslinke miesiaca.
 	if reward.get("plant", -1) >= 0:
-		var plant_label := _end_label(Lang.f("seasonal_plant_got", [PlantData.name_of(reward["plant"])]), 26, Color(1.0, 0.9, 0.4), VIEWPORT_HEIGHT / 2.0 + 90)
-		var plant_icon := UiIcons.plant_icon(reward["plant"], 64)
-		plant_icon.position = Vector2(VIEWPORT_WIDTH / 2.0 - 32, plant_label.position.y + 40)
-		add_child(plant_icon)
+		_end_extra(Lang.f("seasonal_plant_got", [PlantData.name_of(reward["plant"])]), UiIcons.plant_icon(reward["plant"], 64), Color(1.0, 0.9, 0.4))
 
 # Rzad nagrod na ekranie konca gry: rubiny, roslimonety, ruchy i sadzonki.
 func _show_rewards(reward: Dictionary, y: float) -> void:
@@ -4002,10 +4150,29 @@ func _show_rewards(reward: Dictionary, y: float) -> void:
 func _show_sticker(sticker: String) -> void:
 	if sticker == "":
 		return
-	var label := _end_label(Lang.f("sticker_got", [Stickers.title(sticker)]), 22, Color(1.0, 0.95, 0.7), VIEWPORT_HEIGHT / 2.0 + 70)
-	var icon := Stickers.icon(sticker, 56)
-	icon.position = Vector2(VIEWPORT_WIDTH / 2.0 - 28, label.position.y + 34)
-	add_child(icon)
+	_end_extra(Lang.f("sticker_got", [Stickers.title(sticker)]), Stickers.icon(sticker, 56), Color(1.0, 0.95, 0.7))
+
+# Dodatkowa nagroda pod rzedem nagrod (roslinka miesiaca, naklejka): napis i ikona.
+# Dwie naraz stoja obok siebie, kazda w swojej polowie ekranu.
+var end_extras: Array = []
+const WIN_TITLE_Y := 120.0
+const WIN_REWARDS_Y := 270.0
+const WIN_EXTRA_Y := 370.0
+
+func _end_extra(text: String, icon: Control, color: Color) -> void:
+	var label := _end_label(text, 22, color, WIN_EXTRA_Y)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_end_parent().add_child(icon)
+	end_extras.append([label, icon])
+	var n := end_extras.size()
+	var slot_w: float = VIEWPORT_WIDTH / float(n)
+	for i in range(n):
+		var l: Label = end_extras[i][0]
+		var ic: Control = end_extras[i][1]
+		var cx: float = slot_w * (i + 0.5)
+		l.size = Vector2(min(900.0, slot_w - 40.0), 60)
+		l.position = Vector2(cx - l.size.x / 2.0, WIN_EXTRA_Y)
+		ic.position = Vector2(cx - ic.size.x / 2.0, WIN_EXTRA_Y + 64)
 
 # --- Pojedynek ze znajomym ---
 # Kazdy pokonany wrog idzie do znajomego jako zwykly smieciostwor, a co 10. jako
@@ -4214,7 +4381,7 @@ func _spawn_confetti() -> void:
 		Color(0.4, 0.85, 0.4), Color(0.8, 0.4, 0.9),
 	])
 	particles.color_ramp = gradient
-	add_child(particles)
+	_end_parent().add_child(particles)
 
 	var cleanup := get_tree().create_timer(3.2)
 	cleanup.timeout.connect(particles.queue_free)
@@ -4228,7 +4395,10 @@ func _show_ruby_reward(pos: Vector2, icon_size: float, fade := true, amount := "
 	box.pivot_offset = box.size / 2.0
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.scale = Vector2(0.01, 0.01)
-	add_child(box)
+	if fade:
+		add_child(box)
+	else:
+		_end_parent().add_child(box)
 
 	var plus := Label.new()
 	plus.text = amount
@@ -4259,20 +4429,43 @@ func _make_square_texture(size: int) -> ImageTexture:
 	img.fill(Color(1, 1, 1, 1))
 	return ImageTexture.create_from_image(img)
 
+# Przyciski konca gry (notatki 2026-12-22): na srodku ekranu, duze i kolorowe.
+# Zielony jest ten, ktory warto kliknac: po wygranej wyjscie (sciezka / wydarzenie),
+# po przegranej "Zagraj ponownie". Drugi jest szary. Po wygranym poziomie sciezki
+# dochodzi trzeci, zolty "Nastepny poziom" - tylko gdy nastepny poziom jest juz otwarty
+# (jesli przed nim trzeba odebrac roslinke na sciezce, zostaje "Wroc na sciezke").
+const END_BTN_SIZE := Vector2(300, 66)
+const END_BTN_GAP := 32.0
+# END_LEAVE_COLOR: zielony (przycisk polecany), END_RETRY_COLOR: szary (drugi).
+const END_RETRY_COLOR := Color(0.42, 0.44, 0.47)
+const END_LEAVE_COLOR := Color(0.2, 0.62, 0.25)
+const END_NEXT_COLOR := Color(0.96, 0.76, 0.16)
+const END_NEXT_TEXT_COLOR := Color(0.3, 0.18, 0.02)
+
+func _end_button(text: String, color: Color, x: float, y: float, text_color := Color(1, 1, 1)) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.position = Vector2(x, y)
+	btn.size = END_BTN_SIZE
+	btn.pivot_offset = END_BTN_SIZE / 2.0
+	btn.add_theme_font_size_override("font_size", 24)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		btn.add_theme_color_override(state, text_color)
+	UiIcons.style_button(btn, color, 14)
+	_end_parent().add_child(btn)
+	return btn
+
 func _show_end_buttons() -> void:
-	var y := GRID_TOP + ROWS * CELL + 150
+	# Wygrana: przyciski pod nagrodami; przegrana: nizej, pod wynikiem trybu nieskonczonego.
+	var y: float = VIEWPORT_HEIGHT - 190.0 if won_game else VIEWPORT_HEIGHT - END_BTN_SIZE.y - 18.0
 	if team or duel:
-		var back_btn := Button.new()
-		back_btn.text = Lang.t("back_to_path")
-		back_btn.position = Vector2(GRID_LEFT, y)
-		back_btn.size = Vector2(250, 40)
+		var back_btn := _end_button(Lang.t("back_to_path"), END_LEAVE_COLOR, VIEWPORT_WIDTH / 2.0 - END_BTN_SIZE.x / 2.0, y)
 		back_btn.pressed.connect(_leave_to_level_select)
-		add_child(back_btn)
 		return
-	var retry_btn := Button.new()
-	retry_btn.text = Lang.t("play_again")
-	retry_btn.position = Vector2(GRID_LEFT, y)
-	retry_btn.size = Vector2(250, 40)
+	var next_idx := _next_path_level()
+	var count := 3 if next_idx >= 0 else 2
+	var left_x: float = VIEWPORT_WIDTH / 2.0 - (count * END_BTN_SIZE.x + (count - 1) * END_BTN_GAP) / 2.0
+	var retry_btn := _end_button(Lang.t("play_again"), END_RETRY_COLOR if won_game else END_LEAVE_COLOR, left_x, y)
 	retry_btn.pressed.connect(func():
 		# Wydarzenie skonczylo sie w trakcie gry: etapu nie da sie juz powtorzyc.
 		if event_game and GameState.playing_seconds_left() == 0:
@@ -4282,11 +4475,23 @@ func _show_end_buttons() -> void:
 			get_tree().change_scene_to_file("res://scenes/PlantSelect.tscn")
 		else:
 			get_tree().reload_current_scene())
-	add_child(retry_btn)
 
-	var select_btn := Button.new()
-	select_btn.text = Lang.t("back_to_event") if event_game else Lang.t("choose_level")
-	select_btn.position = Vector2(GRID_LEFT + 270, y)
-	select_btn.size = Vector2(250, 40)
+	var select_btn := _end_button(Lang.t("back_to_event") if event_game else Lang.t("back_to_path"), END_LEAVE_COLOR if won_game else END_RETRY_COLOR, left_x + END_BTN_SIZE.x + END_BTN_GAP, y)
 	select_btn.pressed.connect(func(): get_tree().change_scene_to_file(GameState.play_screen() if event_game else "res://scenes/LevelSelect.tscn"))
-	add_child(select_btn)
+	if next_idx >= 0:
+		var next_btn := _end_button(Lang.t("next_level"), END_NEXT_COLOR, left_x + 2.0 * (END_BTN_SIZE.x + END_BTN_GAP), y, END_NEXT_TEXT_COLOR)
+		next_btn.pressed.connect(func():
+			# Jak tapniecie poziomu na sciezce: wybor roslin, potem gra.
+			GameState.current_level_index = next_idx
+			get_tree().change_scene_to_file("res://scenes/PlantSelect.tscn"))
+
+# Indeks nastepnego poziomu sciezki, jesli po tej wygranej mozna od razu w niego
+# zagrac; -1 w innych trybach, po przegranej, na ostatnim poziomie albo gdy
+# nastepny poziom czeka jeszcze na odebranie roslinki na sciezce.
+func _next_path_level() -> int:
+	if not won_game or team or duel or event_game or endless:
+		return -1
+	var nxt: int = GameState.current_level_index + 1
+	if nxt >= LevelData.LEVELS.size() or not GameState.is_level_unlocked(nxt):
+		return -1
+	return nxt

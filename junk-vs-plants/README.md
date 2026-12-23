@@ -3,6 +3,24 @@
 Prototyp gry typu tower-defense (na wzór Plants vs Zombies) na Androida.
 Rośliny bronią ogrodu przed falami śmieci-stworów.
 
+## Wersja 1.3.1
+
+Poprawki z notatek autorki z 2026-12-20 (plan: `notatki/PLAN_WYKONAWCZY_2026-12-20.md`).
+
+- **Pociski:** każda strzelająca roślina strzela tym samym pociskiem co Pokrzywa, przekolorowanym na swój kolor (czarny kontur i zielone kreski ruchu zostają). Chryzantema ma okrągły pocisk z cienką czarną obwódką. Pociski znikają na początku żwirowej ścieżki, a wcześniej trafiają śmieci, które już z niej zeszły.
+- **Atak z dwóch stron:** roślina strzelająca, która ma ślimaka za sobą (do 3 pól), strzela w obie strony naraz, w każdą o połowę słabiej, także gdy przed nią jest pusto (Kasztanowiec też). Trucizna Konwalii dzieli się tak samo. Roślina nie strzela w tył, dopóki ślimak jest dalej niż 3 pola za nią (liczone od lewej krawędzi ślimaka do lewej krawędzi rośliny; wcześniej było to prawie 4 pola, a Gwiazda Betlejemska strzelała nawet z dalsza). Podmuch odpycha ślimaki w stronę domu. Ślimaki patrzą w stronę, w którą idą.
+- **Wyzwanie sezonowe:** wróżby i liczniki zasad miesiąca (śnieg, kałuże, upał, dzwonek, rękawice) są pod planszą, a nie na pasku fal. Ikona wyzwania stoi w rzędzie ikon, na lewo od Ogrodu.
+- **Sortowanie śmieci:** kolor pojemnika ma każda roślina oprócz dających wodę i widać go jako tło jej kafelka w pasku. Trucizna Konwalii liczy kolor pojemnika tak samo jak trafienie.
+- **Wybór roślin:** wybrana roślina ma grubą złotą ramkę z poświatą i jest lekko powiększona.
+- **Pasek roślin:** koszt stoi obok kropli, większą cyfrą (koszt 100 wchodził na kroplę).
+- **Mini-gry:** Od nasionka do drzewa, Lot pszczółki, Żabka na liściach i Wieża z doniczek reagują na dotyk w całym ekranie.
+- **Grządkowe klocki:** klocek, który nigdzie się nie zmieści, jest czerwony; rząd lub kolumna, które znikną, świecą, zanim gracz puści klocek; na grządce widać linie pól.
+- **Róża:** pocisk lecący pod kątem z innego rzędu trafia też śmiecia, który dopiero zszedł ze ścieżki (wcześniej znikał nad żwirem). Gdy na planszy nie ma śmieci, strzela w kupkę śmieci najbliższą domu.
+- **Ogród:** wybrana pszczółka świeci na złoto i pulsuje; czekająca świeci słabiej.
+- **Koniec gry:** po wygranej cała gra jest przyciemniona, a na wierzchu widać tylko napis „Wygrana!”, nagrody (rubiny, roślimonety, sadzonki, roślinkę miesiąca, naklejkę) i dwa duże przyciski: „Zagraj ponownie” i „Wróć na ścieżkę” (w wydarzeniu: „Wróć do wydarzenia”). Po wygranej zielony jest „Wróć na ścieżkę”, a po przegranej „Zagraj ponownie”; drugi przycisk jest szary. Po wygranym poziomie ścieżki dochodzi trzeci, żółty przycisk „Następny poziom” (prowadzi do wyboru roślin na kolejny poziom). Nie ma go po przegranej, w wydarzeniach, w grze ze znajomym, na ostatnim poziomie i wtedy, gdy przed następnym poziomem trzeba jeszcze odebrać roślinkę na ścieżce. Ekran przegranej też jest teraz przyciemniony (wcześniej cień nie przykrywał planszy).
+- **Ogrodowa poczta:** gołąb leci przodem (wcześniej leciał tyłem).
+- **Budowanie ścieżki:** Mrozoroślinka strzela raz w najbliższego śmiecia w zasięgu, zamraża go na 5 s (z ulepszeniami dłużej) i znika, zwalniając pole. Wcześniej tylko niewidocznie spowalniała śmieci w pobliżu.
+
 ## Wersja 1.3.0
 
 Najważniejsze zmiany dla gracza. Szczegóły zasad wydarzeń, dodatków i wyzwania sezonowego: `WYDARZENIA.md`.
@@ -116,6 +134,16 @@ junk-vs-plants/
 2. Otwórz Godota → "Import" → wskaż folder `junk-vs-plants` (plik `project.godot`).
 3. Naciśnij F5 (lub przycisk Play), żeby uruchomić grę w oknie na komputerze. Start to ekran wyboru konta, potem przewijana ścieżka poziomów.
 
+## Testy przed każdą wersją
+
+Przed zbudowaniem każdego nowego APK uruchom wszystkie testy automatyczne:
+
+```
+GODOT=<ścieżka do Godota 4.7.x> bash tests/run_all.sh
+```
+
+Skrypt sprawdza składnię wszystkich skryptów i scen oraz uruchamia testy rozgrywki: granicę trawy i żwirowej ścieżki (`PathEdgeCheck` — śmieć tuż przed ścieżką musi dostać obrazenia od każdej strzelającej rośliny, a śmieć na ścieżce nie), ślimaki, Różę i kupki, planszę, wydarzenia, miksowanie i wszystkie 12 miesięcy wyzwania sezonowego (ok. 15 min; `QUICK=1` pomija ten ostatni). Na końcu wypisuje listę `OK` / `FAIL`. Wersję wydaje się tylko wtedy, gdy wszystko jest `OK`. Wyniki bota w etapie 5 wyzwań (`WYGRANA` / `PORAZKA`) są informacją o trudności, a nie błędem testu.
+
 ## Jak zbudować APK na Androida
 
 1. W Godot: **Editor → Manage Export Templates** → pobierz szablony eksportu dopasowane do wersji Godota, której używasz.
@@ -123,14 +151,25 @@ junk-vs-plants/
 3. **Project → Export...** → dodaj preset "Android" → **Export Project** → zapisz plik `.apk`.
 4. Przenieś `.apk` na telefon (kabel/USB, Google Drive, itp.) i zainstaluj (włącz "Instalacja z nieznanych źródeł" w ustawieniach Androida), albo użyj `adb install junk-vs-plants.apk` po podłączeniu telefonu kablem z włączonym trybem debugowania USB.
 
-Gotowe wersje testowe trafiają do `releases/`. Od 2026-11-02 nazwa ma numer wersji w zwykłym formacie `GŁÓWNA.MNIEJSZA.POPRAWKA`: `JvP_v<X.Y.Z>.apk`, np. `JvP_v1.1.0.apk`. Starsze pliki zostają pod nazwami `JunkVsPlants-<data>-<commit>.apk`, a ostatni z nich (2026-11-02, `b469349`) to wersja 1.0.0.
+Od wersji 1.3.1 gotowe pliki `.apk` trafiają na Google Drive autora (folder `Junk vs Plants/wydania`), a w `releases/` jest tylko plik z linkiem: `releases/JvP_v<X.Y.Z>.md` i wiersz w `releases/README.md`. Wcześniejsze wersje testowe są w `releases/` jako pliki `.apk`. Od 2026-11-02 nazwa ma numer wersji w zwykłym formacie `GŁÓWNA.MNIEJSZA.POPRAWKA`: `JvP_v<X.Y.Z>.apk`, np. `JvP_v1.1.0.apk`. Starsze pliki zostają pod nazwami `JunkVsPlants-<data>-<commit>.apk`, a ostatni z nich (2026-11-02, `b469349`) to wersja 1.0.0.
 
 - Same poprawki błędów: rośnie ostatnia liczba (1.1.0 → 1.1.1).
 - Nowe funkcje (wydarzenia, ekrany, mechaniki): rośnie środkowa liczba, a ostatnia wraca do 0 (1.1.1 → 1.2.0).
 - Pierwsza liczba rośnie tylko przy dużej zmianie, ustalonej z autorem gry.
 - Przed eksportem ten sam numer trzeba wpisać w `export_presets.cfg` (`version/name`), a `version/code` zwiększyć o 1, żeby Android instalował nową wersję jako aktualizację.
 
-Pliki `.apk` są śledzone przez Git, a `.gdignore` sprawia, że Godot pomija ten folder.
+### Podpis APK (ważne przy aktualizacji)
+
+Android zainstaluje nową wersję jako aktualizację tylko wtedy, gdy APK jest podpisany **tym samym kluczem** co wersja na telefonie. Inaczej pokaże błąd „Aplikacja nie została zainstalowana”. Wtedy trzeba ją odinstalować, a to kasuje postęp gry zapisany na telefonie.
+
+- `export_presets.cfg` nie wskazuje własnego klucza, więc Godot podpisuje APK kluczem debug z **komputera, na którym się eksportuje** (Editor Settings → Export → Android → Debug Keystore). Każdy komputer i każde środowisko Codexa ma inny taki klucz.
+- Wersje 1.0.0–1.3.0 podpisał klucz debug autora. Odcisk SHA-256 certyfikatu:
+  `C5:D8:56:F7:DA:FC:C1:B2:55:C1:67:DC:DA:30:C3:ED:FA:2A:19:0A:81:67:FD:4A:F4:42:06:CB:6D:E2:E1:5C`
+- Przed wgraniem APK sprawdź odcisk: `keytool -printcert -jarfile JvP_vX.Y.Z.apk` (pole SHA256). Jeśli jest inny, **nie publikuj** pliku.
+- Pliku klucza (`debug.keystore` ani innego) nigdy nie dodawaj do repozytorium, bo repozytorium jest publiczne.
+- Kopia klucza autora dla Codexa jest w prywatnym folderze na Google Drive autora (`Junk vs Plants/klucz-podpisu`). Codex wskazuje ją Godotowi zmiennymi `GODOT_ANDROID_KEYSTORE_DEBUG_PATH`, `..._USER` i `..._PASSWORD` (szczegóły: `zadania/ZADANIE_12_REVIEW_I_APK_1.3.1.md`).
+
+Starsze pliki `.apk` są śledzone przez Git, a `.gdignore` sprawia, że Godot pomija ten folder.
 
 ## Co dalej (kolejne kroki rozwoju)
 
